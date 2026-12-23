@@ -1,0 +1,48 @@
+{
+  "source": {
+    "file": "example.csv"
+  },
+  "title": "Aggregate storage repair",
+  "purpose": "Harmonize published device summaries, one record per sample listing. No inference.",
+  "basis": "Synthetic example. One row per sample. Trim sample keys. mV × 0.001 = V. ND means not detected. Equivalent duplicate uploads retain first. Exclude unavailable readings per endpoint.",
+  "key": [
+    "sample"
+  ],
+  "rules": {
+    "sample": {
+      "type": "text",
+      "trim": true
+    },
+    "reading": {
+      "type": "number",
+      "missing": {
+        "ND": "not_detected"
+      },
+      "unit_column": "unit",
+      "target_unit": "V",
+      "factors": {
+        "mV": "0.001",
+        "V": "1"
+      },
+      "min": "0",
+      "max": "10",
+      "actions": {
+        "range": "quarantine",
+        "unknown_unit": "quarantine",
+        "invalid_number": "quarantine"
+      }
+    },
+    "time": {
+      "type": "date",
+      "format": "%Y-%m-%d"
+    }
+  },
+  "compare_numbers": [
+    "reading"
+  ],
+  "duplicates": "first",
+  "conflicts": "quarantine",
+  "limits": [
+    "Synthetic interface check only. Non-detection is not zero."
+  ]
+}

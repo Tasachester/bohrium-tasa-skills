@@ -1,0 +1,335 @@
+"""Template inventory and independent structural checks on the saved OOXML, in points."""
+from collections import Counter
+from hashlib import sha256
+from io import BytesIO
+from itertools import combinations
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+from xml.etree import ElementTree as ET
+
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE as SH
+
+
+def open_deck(path):
+    """Read an ordinary PPTX or adapt only the main part content type of a POTX copy."""
+    path = Path(path)
+    if path.suffix.lower() != ".potx":
+        return Presentation(str(path))
+    buf = BytesIO()
+    with ZipFile(path) as src, ZipFile(buf, "w", ZIP_DEFLATED) as out:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "[Content_Types].xml":
+                data = data.replace(b"presentationml.template.main+xml",
+                                    b"presentationml.presentation.main+xml")
+            out.writestr(name, data)
+    buf.seek(0)
+    return Presentation(buf)
+
+
+def _box(s):
+    try:
+        box = (s.left, s.top, s.width, s.height)
+        if None not in box:
+            return [round(x / 12700, 2) for x in box]
+    except (KeyError, ValueError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def _type(s):
+    return str(s.placeholder_format.type).split()[0]
+
+
+def _target(part, kind):
+    links = [r for r in part.rels.values() if r.reltype.endswith("/" + kind)]
+    if len(links) != 1 or links[0].is_external:
+        raise ValueError(f"{part.partname} expected one internal {kind} relationship")
+    return links[0].target_part
+
+
+def _theme(master):
+    part = _target(master.part, "theme")
+    root = ET.fromstring(part.blob)
+    colors, fonts = {}, {}
+    for group in root.findall(".//{*}clrScheme/*"):
+        if len(group):
+            colors[group.tag.split("}")[-1]] = group[0].get("lastClr", group[0].get("val"))
+    for family in ("majorFont", "minorFont"):
+        fonts[family] = {f.get("script", f.tag.split("}")[-1]): f.get("typeface")
+                         for f in root.findall(f".//{{*}}{family}/*") if f.get("typeface")}
+    return {"part": str(part.partname), "name": root.get("name"), "colors": colors, "fonts": fonts}
+
+
+def _signature(part):
+    """Compare expanded XML names, attributes, text and embedded artwork, not rIds or formatting."""
+    def visit(node):
+        attrs = {}
+        for key, value in node.attrib.items():
+            if key.startswith("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"):
+                rel = part.rels[value]
+                value = (rel.reltype, rel.target_ref if rel.is_external else
+                         sha256(rel.target_part.blob).hexdigest())
+            attrs[key] = value
+        return (node.tag, sorted(attrs.items()), (node.text or "").strip(),
+                [visit(c) for c in node if c.tag.split("}")[-1] not in ("extLst", "sldLayoutIdLst")])
+    return sha256(repr(visit(ET.fromstring(part.blob))).encode()).hexdigest()
+
+
+def _layouts(p):
+    return [(i, layout) for i, m in enumerate(p.slide_masters) for layout in m.slide_layouts]
+
+
+def _slots(layout):
+    return [{"idx": s.placeholder_format.idx, "type": _type(s), "name": s.name, "box": _box(s)}
+            for s in layout.placeholders]
+
+
+def _fixed(layout):
+    return [{"name": s.name, "box": _box(s), "text": getattr(s, "text", "")[:120]}
+            for s in layout.shapes if not s.is_placeholder]
+
+
+def inspect(template):
+    p = open_deck(template)
+    layouts = _layouts(p)
+    lookup = {l.part: i for i, (_, l) in enumerate(layouts)}
+    result = {"width": round(p.slide_width / 12700, 2), "height": round(p.slide_height / 12700, 2),
+              "units": "pt, box = x y width height", "masters": [], "layouts": [], "examples": []}
+    for i, m in enumerate(p.slide_masters):
+        try:
+            theme = _theme(m)
+        except (ValueError, ET.ParseError, KeyError) as err:
+            theme = {"error": str(err)}
+        result["masters"].append({"id": i, "part": str(m.part.partname), "name": m.name,
+                                  "theme": theme, "fixed": _fixed(m), "placeholders": _slots(m)})
+    for i, (mid, l) in enumerate(layouts):
+        result["layouts"].append({"id": i, "master": mid, "name": l.name, "part": str(l.part.partname),
+                                  "placeholders": _slots(l), "fixed": _fixed(l)})
+    for n, slide in enumerate(p.slides, 1):
+        result["examples"].append({"page": n, "layout": lookup.get(slide.slide_layout.part),
+                                   "title": getattr(slide.shapes.title, "text", "")[:160],
+                                   "objects": len(slide.shapes)})
+    return result
+
+
+def _compact(s):
+    return "".join(s.split())
+
+
+def _pic(s, issues, warnings):
+    try:
+        image = s.image
+        result = {"shape": s.shape_id, "name": s.name, "sha256": sha256(image.blob).hexdigest()}
+    except (KeyError, ValueError, AttributeError):
+        issues.append(f"missing embedded image {s.name}")
+        return {"name": s.name}
+    try:
+        w, h = image.size
+        w *= 1 - s.crop_left - s.crop_right
+        h *= 1 - s.crop_top - s.crop_bottom
+        result["aspect_error"] = round(abs(s.width * h / (s.height * w) - 1), 4)
+        if result["aspect_error"] > .025:
+            warnings.append(f"{s.name} aspect ratio differs by >2.5% from cropped pixel ratio")
+    except Exception:
+        warnings.append(f"{s.name} image ratio unavailable, check source and render")
+    return result
+
+
+def _native(obj, fig, info, issues):
+    """Read saved native shapes, including the chart cache and its axis label."""
+    if "table" in fig:
+        expected = [list(map(str, r)) for r in fig["table"]]
+        grid = [[c.text for c in r.cells] for r in obj.table.rows] if obj.has_table else None
+        info["table_matches"] = expected == grid
+        if expected != grid:
+            issues.append("editable table missing or saved cell grid differs from plan")
+    if "series" in fig:
+        expected = [(str(k), list(v)) for k, v in fig["series"].items()]
+        info["chart_cache_matches"] = False
+        if obj.has_chart:
+            chart = obj.chart
+            values = [(s.name, list(s.values)) for s in chart.series]
+            labels = [str(c.label) for c in chart.plots[0].categories]
+            if values == expected and labels == list(map(str, fig["categories"])):
+                info["chart_cache_matches"] = True
+                if fig.get("unit") and (not chart.value_axis.has_title or
+                        chart.value_axis.axis_title.text_frame.text != fig["unit"]):
+                    issues.append("chart value axis unit differs from plan")
+        if not info["chart_cache_matches"]:
+            issues.append("editable chart missing or saved categories, series or values differ from plan")
+
+
+def _page(slide, p, row, index, reference, signature, info, issues, warnings):
+    lp = _target(slide.part, "slideLayout")
+    mp = _target(lp, "slideMaster")
+    tp = _target(mp, "theme")
+    info.update(slide=str(slide.part.partname), layout=index.get(lp), layout_part=str(lp.partname),
+                master=str(mp.partname), theme=str(tp.partname))
+    if lp not in index or slide.slide_layout.slide_master.part is not mp:
+        issues.append("layout or master is not registered in the presentation")
+    lid = row.get("layout")
+    if lid is None:
+        lid = info["layout"]
+    if type(lid) is not int or not 0 <= lid < len(reference):
+        issues.append(f"unknown expected layout {lid}")
+    else:
+        if lid != info["layout"]:
+            issues.append(f"expected layout {lid}, found {info['layout']}")
+        ref = reference[lid][1]
+        master = ref.slide_master
+        info["template_matches"] = {}
+        for tag, got, expected in (("layout", lp, ref.part), ("master", mp, master.part),
+                                   ("theme", tp, _target(master.part, "theme"))):
+            match = signature(got) == signature(expected)
+            info["template_matches"][tag] = match
+            if not match:
+                issues.append(f"{tag} differs from template")
+    if slide._element.get("showMasterSp") in ("0", "false"):
+        warnings.append("master shapes suppressed")
+    if slide._element.get("show") in ("0", "false"):
+        issues.append("slide is hidden")
+    slots = {s["idx"]: s for s in _slots(slide.slide_layout)}
+    texts, pictures, boxes, bindings, others, visuals = [], [], [], [], [], []
+    charts = tables = 0
+    for s in slide.shapes:
+        box = _box(s)
+        text = getattr(s, "text", "")
+        if s.has_table:
+            tables += 1
+            text = "\n".join(c.text for c in s.table.iter_cells())
+        charts += int(s.has_chart)
+        if text.strip():
+            texts.append(_compact(text))
+        picture = s.shape_type == SH.PICTURE or s._element.tag.endswith("}pic")
+        if picture:
+            pictures.append(_pic(s, issues, warnings))
+        if picture or s.has_chart or s.has_table:
+            visuals.append(s)
+        active = bool(text.strip() or picture or s.has_chart or s.has_table)
+        if s.is_placeholder:
+            idx = s.placeholder_format.idx
+            slot = slots.get(idx)
+            bindings.append({"idx": idx, "type": _type(s), "active": active,
+                             "box": box, "layout_box": slot and slot["box"],
+                             "geometry": "local" if s._element.xpath("./p:spPr/a:xfrm|./p:xfrm") else "inherited"})
+            if slot is None:
+                issues.append(f"unbound placeholder {idx}")
+            elif _type(s) != slot["type"]:
+                warnings.append(f"placeholder {idx} type {_type(s)} vs {slot['type']}")
+        elif active:
+            others.append({"name": s.name, "box": box})
+        if s.shape_type == SH.GROUP:
+            warnings.append(f"review nested group {s.name} manually")
+        if not active:
+            continue
+        if not box:
+            warnings.append(f"unknown geometry of {s.name}")
+            continue
+        x, y, w, h = box
+        if min(w, h) <= 0 or x < -0.5 or y < -0.5 or x+w > p.slide_width/12700+.5 or y+h > p.slide_height/12700+.5:
+            issues.append(f"off slide or zero size {s.name} {box}")
+        elif s.rotation:
+            warnings.append(f"check rotated {s.name} in render")
+        else:
+            boxes.append((s.name, x, y, w, h))
+    for a, b in combinations(boxes, 2):
+        overlap = 1
+        for d in (1, 2):
+            overlap *= max(0, min(a[d]+a[d+2], b[d]+b[d+2]) - max(a[d], b[d]))
+        if overlap > .12 * min(a[3]*a[4], b[3]*b[4]):
+            warnings.append(f"boxes intersect >12% of smaller box: {a[0]} and {b[0]}")
+    duplicate = [k for k, v in Counter(b["idx"] for b in bindings).items() if v > 1]
+    if duplicate:
+        warnings.append(f"repeated placeholder indices {duplicate}")
+    if slots and not any(b["active"] for b in bindings):
+        warnings.append("no occupied placeholder, document fallback")
+    info.update(bindings=bindings, additional_shapes=others, editable_text_shapes=len(texts),
+                pictures=pictures, charts=charts, tables=tables)
+    if not texts:
+        issues.append("no editable visible text found")
+    body = row.get("body") or []
+    for i, text in enumerate([row.get("title")] + ([body] if isinstance(body, str) else body)):
+        if isinstance(text, str) and text.strip() and not any(_compact(text) in t for t in texts):
+            issues.append(f"missing editable {'title' if not i else 'body '+str(i)}")
+    figures = ([row["figure"]] if row.get("figure") else []) + row.get("extra_figures", [])
+    info["visual_checks"] = []
+    for i, fig in enumerate(figures):
+        check = {"ordinal": i + 1}
+        info["visual_checks"].append(check)
+        if i >= len(visuals):
+            issues.append(f"expected figure {i+1} missing")
+            continue
+        obj = visuals[i]
+        check["shape"] = obj.shape_id
+        if "file" in fig and (obj.has_table or obj.has_chart):
+            issues.append(f"expected image at visual {i+1}")
+        _native(obj, fig, check, issues)
+        if fig.get("caption") and not any(_compact(fig["caption"]) in t for t in texts):
+            issues.append(f"missing editable caption for figure {i+1}")
+    tf = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+    notes = tf.text if tf else ""
+    info["notes_chars"] = len(notes.strip())
+    if row.get("notes") and not _compact(notes).startswith(_compact(row["notes"])):
+        issues.append("speaker notes missing or assigned to wrong slide")
+    elif not notes.strip():
+        warnings.append("no speaker notes")
+    if row.get("uncertainty") and _compact(row["uncertainty"]) not in _compact(notes):
+        issues.append("missing qualification in speaker notes")
+
+
+def _check_log(page, entry):
+    """Match saved shapes against the per-page build log, including cropped image bytes."""
+    images = {p.get("shape"): p.get("sha256") for p in page["pictures"]}
+    checks = page["visual_checks"]
+    for i, log in enumerate(entry.get("figures", [])):
+        if i >= len(checks) or log.get("shape") != checks[i].get("shape"):
+            page["issues"].append(f"visual {i+1} shape or order differs from build log")
+            continue
+        if log.get("image_sha256"):
+            match = log["image_sha256"] == images.get(log["shape"])
+            checks[i]["image_matches_extraction"] = match
+            if not match:
+                page["issues"].append(f"visual {i+1} bytes differ from extracted image")
+
+
+def audit(deck, template, plan, changes=None):
+    """Reopen the saved file. Geometry flags are triage, not a substitute for rendered review."""
+    report = {"issues": [], "warnings": [], "pages": []}
+    cache = {}
+
+    def signature(part):
+        if part not in cache:
+            cache[part] = _signature(part)
+        return cache[part]
+
+    try:
+        p, ref = open_deck(deck), open_deck(template)
+        index = {l.part: i for i, (_, l) in enumerate(_layouts(p))}
+        reference = _layouts(ref)
+        rows = plan["slides"]
+        if (p.slide_width, p.slide_height) != (ref.slide_width, ref.slide_height):
+            report["issues"].append("slide size changed from template")
+        if not len(p.slides) or len(p.slides) != len(rows):
+            report["issues"].append(f"{len(p.slides)} saved pages vs {len(rows)} planned")
+        for n, slide in enumerate(p.slides, 1):
+            page = {"page": n, "issues": [], "warnings": []}
+            report["pages"].append(page)
+            try:
+                row = rows[n-1] if n <= len(rows) else {}
+                _page(slide, p, row, index, reference, signature, page, page["issues"], page["warnings"])
+                if changes is not None:
+                    _check_log(page, changes["pages"][n-1])
+                footer = row.get("footer", plan.get("footer", ""))
+                if footer:
+                    expected = footer.replace("{n}", str(n)).replace("{N}", str(len(rows)))
+                    if not any(_compact(expected) == _compact(getattr(s, "text", "")) for s in slide.shapes):
+                        page["issues"].append("footer or page number differs from plan")
+            except Exception as exc:
+                page["issues"].append(f"structural inspection failed: {type(exc).__name__} {exc}")
+            for key in ("issues", "warnings"):
+                report[key].extend(f"p{n} {msg}" for msg in page[key])
+    except Exception as exc:
+        report["issues"].append(f"cannot inspect package: {type(exc).__name__} {exc}")
+    return report

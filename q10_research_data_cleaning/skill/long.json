@@ -1,0 +1,26 @@
+{
+ "title":"Synthetic transcription QC",
+ "purpose":"Harmonize displays of previously aggregated measurements only.",
+ "basis":"Teaching dictionary metrics.csv: value × multiplier + add in the declared target unit. QC endpoints included. For equal numeric duplicates retain the first. Quarantine all conflicting keys and invalid cells. Preserve censored, blank, ND and -999 as separate null reasons.",
+ "source":{"file":"transcription.csv"},
+ "references":["metrics.csv"],
+ "key":["panel","stratum","indicator"],
+ "compare_fields":["value","unit"],
+ "compare_numbers":["value"],
+ "duplicates":"first",
+ "conflicts":"quarantine",
+ "rules":{
+   "indicator":{"trim":true,"map":{"Mass":"mass"}},
+   "unit":{"trim":true,"map":{"milligram":"mg","%":"pct"}},
+   "value":{"type":"number","trim":true,"minus":true,"nfkc":true,
+            "missing":{"ND":"not_detected","-999":"sentinel"},
+            "actions":{"censored":"null","range":"quarantine","unknown_unit":"quarantine","invalid_number":"quarantine"}}
+ },
+ "metric":{"field":"indicator","value":"value","catalog":{
+    "source":{"file":"metrics.csv"},"unit_column":"unit",
+    "columns":{"name":"indicator","unit":"from_unit","target":"to_unit","factor":"multiplier","offset":"add","min":"min","max":"max"}}},
+ "exports":{"analysis_ready.csv":{"from":"clean","columns":{
+    "source_line":"_row","panel":"panel","stratum":"stratum","indicator":"indicator",
+    "as_transcribed":"raw:value","value":"value","unit":"unit","qc":"cell:value:reason","source":"ref"}}},
+ "limits":["Teaching material only. Null records retain the original unit token where a conversion cannot be calculated. Check cell status before analysis."]
+}

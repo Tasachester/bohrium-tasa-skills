@@ -1,0 +1,21 @@
+panel,stratum,indicator,value,unit,ref
+A,01,mass,１２０,milligram,line-1
+A,01,Mass,0.120,g,line-2
+A,02,mass,0,g,line-3
+A,03,mass,ND,g,line-4
+A,04,mass,−999,mg,line-5
+A,05,mass,<0.01,g,line-6
+A,06,mass,30,lb,line-7
+A,07,mass,2.01,g,line-8
+A,08,mass,%,g,line-9
+A,09,mass, ,g,line-10
+A,10,mass,ND,g,line-11
+A,10,mass,-999,g,line-12
+A,11,share,80,%,line-13
+A,12,share,1.20,ratio,line-14
+B,01,temp,273.15,K,line-15
+B,02,temp,−4.10,C,line-16
+B,03,mass,1.03e−2,mg,line-17
+B,04,mass,0.0000000000000000010,g,line-18
+B,05,unlisted,0.8,g,line-19
+B,,mass,0.8,g,line-20

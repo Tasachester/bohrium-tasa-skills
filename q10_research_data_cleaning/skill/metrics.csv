@@ -1,0 +1,7 @@
+indicator,from_unit,to_unit,multiplier,add,min,max
+mass,mg,g,0.001,0,0,2
+mass,g,g,1,0,0,2
+share,pct,ratio,0.01,0,0,1
+share,ratio,ratio,1,0,0,1
+temp,K,C,1,-273.15,-40,50
+temp,C,C,1,0,-40,50

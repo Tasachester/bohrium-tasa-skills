@@ -1,0 +1,15 @@
+sample,arm,reading,unit,time
+S01,Control,1000,mV,2024-03-01
+S02,Control,2,V,2024-03-02
+S03,Control,3,V,2024-03-03
+S04,Control,4,V,2024-03-04
+S05,Control,5,V,2024-03-05
+S06,Control,6,V,2024-03-06
+S07,Test,3000,mV,2024-03-01
+S08,Test,4,V,2024-03-02
+S09,Test,5,V,2024-03-03
+S10,Test,6,V,2024-03-04
+S11,Test,7,V,2024-03-05
+S12,Test,8,V,2024-03-06
+ S12 ,Test,8000,mV,2024-03-06
+S13,Test,ND,V,2024-03-07

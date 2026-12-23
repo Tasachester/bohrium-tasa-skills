@@ -1,0 +1,18 @@
+[
+  {
+    "title": "Quartz has a lower mass",
+    "expected": "consistent"
+  },
+  {
+    "title": "Quartz has a higher mass",
+    "expected": "conflict"
+  },
+  {
+    "title": "Basalt 比 Quartz 更重",
+    "expected": "consistent"
+  },
+  {
+    "title": "Quartz 的质量高于 Basalt",
+    "expected": "conflict"
+  }
+]

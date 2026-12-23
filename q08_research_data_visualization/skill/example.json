@@ -1,0 +1,93 @@
+{
+  "source": {
+    "file": "example.csv"
+  },
+  "title": "Bench readings",
+  "purpose": "Compare voltage across two sets of independent devices.",
+  "basis": "Synthetic example. One row per sample. Trim sample keys. mV × 0.001 = V. ND means not detected. Equivalent duplicate uploads retain first. Exclude unavailable readings per endpoint.",
+  "key": [
+    "sample"
+  ],
+  "rules": {
+    "sample": {
+      "type": "text",
+      "trim": true
+    },
+    "reading": {
+      "type": "number",
+      "missing": {
+        "ND": "not_detected"
+      },
+      "unit_column": "unit",
+      "target_unit": "V",
+      "factors": {
+        "mV": "0.001",
+        "V": "1"
+      },
+      "min": "0",
+      "max": "10",
+      "actions": {
+        "range": "quarantine",
+        "unknown_unit": "quarantine",
+        "invalid_number": "quarantine"
+      }
+    },
+    "time": {
+      "type": "date",
+      "format": "%Y-%m-%d"
+    }
+  },
+  "compare_numbers": [
+    "reading"
+  ],
+  "duplicates": "first",
+  "conflicts": "quarantine",
+  "limits": [
+    "Synthetic interface check only. Non-detection is not zero."
+  ],
+  "describe": [
+    {
+      "by": [
+        "arm"
+      ],
+      "fields": [
+        "reading"
+      ],
+      "units": {
+        "reading": "V"
+      }
+    }
+  ],
+  "charts": [
+    {
+      "id": "voltage",
+      "kind": "mean",
+      "group": "arm",
+      "levels": [
+        "Control",
+        "Test"
+      ],
+      "y": "reading",
+      "error": "ci95",
+      "xlabel": "Device group",
+      "ylabel": "Voltage (V)",
+      "caption": "Observed voltage in separate devices.",
+      "rationale": "Independent units. Point and interval encode magnitude and uncertainty without a truncated bar."
+    },
+    {
+      "id": "distribution",
+      "kind": "box",
+      "group": "arm",
+      "levels": [
+        "Control",
+        "Test"
+      ],
+      "y": "reading",
+      "error": "ci95",
+      "xlabel": "Device group",
+      "ylabel": "Voltage (V)",
+      "caption": "Observed voltage in separate devices.",
+      "rationale": "Show every value and the middle 50%."
+    }
+  ]
+}
