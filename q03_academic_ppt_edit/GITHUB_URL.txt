@@ -1,2 +1,2 @@
-REPLACE_WITH_PUBLIC_GITHUB_URL
+﻿https://github.com/Tasachester/bohrium-tasa-skills/tree/main/q03_academic_ppt_edit
 skill/SKILL.md

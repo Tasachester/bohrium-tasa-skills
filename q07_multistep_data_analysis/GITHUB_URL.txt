@@ -1,2 +1,2 @@
-REPLACE_WITH_PUBLIC_GITHUB_URL
+﻿https://github.com/Tasachester/bohrium-tasa-skills/tree/main/q07_multistep_data_analysis
 skill/SKILL.md
