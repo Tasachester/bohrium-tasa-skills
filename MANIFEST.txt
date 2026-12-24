@@ -1,4 +1,4 @@
-q01_academic_ppt_template|official baseline #160328|13 files|85595 bytes
+q01_academic_ppt_template|official baseline #160328|13 files|85671 bytes
 q02_paper_to_academic_ppt|five-v1 joint-v2 ABCDE|35 files|286552 bytes
 q03_academic_ppt_edit|R11|53 files|378695 bytes
 q05_bilingual_figure_typesetting|冻结满分版本|9 files|59128 bytes
