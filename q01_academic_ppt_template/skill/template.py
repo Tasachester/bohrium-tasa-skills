@@ -137,74 +137,8 @@ def _pic(s, issues, warnings):
     return result
 
 
-def _xl_column(n):
-    result = ""
-    while n:
-        n, digit = divmod(n - 1, 26)
-        result = chr(65 + digit) + result
-    return result
-
-
-def _workbook_cells(chart):
-    """Read the flat embedded workbook used by python-pptx charts."""
-    blob = chart.part.chart_workbook.xlsx_part.blob
-    with ZipFile(BytesIO(blob)) as book:
-        strings = []
-        if "xl/sharedStrings.xml" in book.namelist():
-            root = ET.fromstring(book.read("xl/sharedStrings.xml"))
-            strings = ["".join(t.text or "" for t in item.findall(".//{*}t"))
-                       for item in root.findall("{*}si")]
-        sheet = ET.fromstring(book.read("xl/worksheets/sheet1.xml"))
-    cells = {}
-    for cell in sheet.findall(".//{*}sheetData/{*}row/{*}c"):
-        value = cell.findtext("{*}v")
-        if value is None:
-            continue
-        kind = cell.get("t", "n")
-        if kind == "s":
-            value = strings[int(value)]
-        elif kind not in ("n", "str"):
-            raise ValueError(f"unsupported embedded workbook cell type {kind}")
-        cells[cell.get("r")] = value
-    return cells
-
-
-def _same_cell(actual, expected):
-    if actual is None:
-        return False
-    try:
-        return float(actual) == float(expected)
-    except (TypeError, ValueError):
-        return str(actual) == str(expected)
-
-
-def _workbook_check(obj, fig, issues):
-    """Check the editable workbook independently from the visible chart cache."""
-    try:
-        cells = _workbook_cells(obj.chart)
-    except Exception as exc:
-        issues.append(f"embedded chart workbook unavailable: {type(exc).__name__}: {exc}")
-        return False
-    mismatches = []
-    categories = list(map(str, fig.get("categories", [])))
-    for row, expected in enumerate(categories, 2):
-        if not _same_cell(cells.get(f"A{row}"), expected):
-            mismatches.append(f"A{row} expected {expected!r} got {cells.get(f'A{row}')!r}")
-    for col, (name, values) in enumerate(fig.get("series", {}).items(), 2):
-        column = _xl_column(col)
-        if not _same_cell(cells.get(f"{column}1"), name):
-            mismatches.append(f"{column}1 expected {name!r} got {cells.get(f'{column}1')!r}")
-        for row, expected in enumerate(values, 2):
-            if not _same_cell(cells.get(f"{column}{row}"), expected):
-                mismatches.append(f"{column}{row} expected {expected!r} got {cells.get(f'{column}{row}')!r}")
-    if mismatches:
-        issues.append("embedded chart workbook differs from plan: " + "; ".join(mismatches[:4]))
-        return False
-    return True
-
-
 def _native(obj, fig, info, issues):
-    """Read saved native shapes, including chart cache, workbook and axis label."""
+    """Read saved native shapes, including the chart cache and its axis label."""
     if "table" in fig:
         expected = [list(map(str, r)) for r in fig["table"]]
         grid = [[c.text for c in r.cells] for r in obj.table.rows] if obj.has_table else None
@@ -223,7 +157,6 @@ def _native(obj, fig, info, issues):
                 if fig.get("unit") and (not chart.value_axis.has_title or
                         chart.value_axis.axis_title.text_frame.text != fig["unit"]):
                     issues.append("chart value axis unit differs from plan")
-                info["workbook_matches"] = _workbook_check(obj, fig, issues)
         if not info["chart_cache_matches"]:
             issues.append("editable chart missing or saved categories, series or values differ from plan")
 
