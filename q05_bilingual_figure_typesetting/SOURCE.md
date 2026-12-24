@@ -1,9 +1,10 @@
-# 来源记录
+# Source and Archive Provenance
 
-- 题目：Q5 绘图文字修正与双语排版
-- 候选标签：冻结满分版本
-- 本地源包：05-bilingual-figure-typesetting\candidates\current\submitted-package.zip
-- SHA-256：7A257C4B310EA782E38DC9779C472EEB45566C7B300AE794B9C49E6ED20CFE92
-- 整理时间：2026-12-23
-- 状态：本地整理完成；未执行 GitHub push；未执行 Bohrium 正式提交
-- 说明：保留 100 分版本，只抽取 outputs 技能目录；不改写、不新增功能。
+- Challenge: `challenge-f2630d48`.
+- Frozen candidate source: `candidates/current/skill`.
+- Earlier final source archive for attempt `162858`: SHA-256 `7a257c4b310ea782e38dc9779c472eeb45566c7b300ae794b9c49e6ed20cfe92`.
+- Verified source archive for attempt `179282`: SHA-256 `cbc697e05b14532306022b4f52832ae732c47c1e788e3dad4fec7275bd9fe776`.
+- The six files under `skill/` match the six Skill source files in both archives byte for byte.
+- The commit-specific source directory is recorded in `GITHUB_URL.txt`.
+
+The archive hashes cover their complete submission bundles. The GitHub directory also contains README and provenance files, while `GITHUB_URL.txt` is a self-reference. These wrapper files are excluded from the six-file Skill source comparison.

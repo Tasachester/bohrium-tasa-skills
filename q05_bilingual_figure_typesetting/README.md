@@ -1,12 +1,22 @@
-# Q5 绘图文字修正与双语排版
+# Q5 Scientific Figure Label Correction and Bilingual Typesetting
 
-这是本题可公开整理的 GitHub 发布目录。
+This directory contains a reusable Skill for correcting labels in scientific figures and arranging the requested Chinese, English, or bilingual text while preserving the surrounding diagram.
 
-- 候选版本：冻结满分版本
-- 实际代码：skill/
-- 运行入口和限制：请先阅读 skill/SKILL.md、skill/SUBMISSION.md 和相关 GUIDE.md
-- Bohrium 公开链接：在 GITHUB_URL.txt 填写本仓库真实 URL
+## Package version
 
-保留 100 分版本，只抽取 outputs 技能目录；不改写、不新增功能。
+Frozen candidate for `challenge-f2630d48`. The six files in `skill/` match the verified Q5 source archive. The published commit-specific source directory is recorded in `GITHUB_URL.txt`.
 
-本目录只包含发布所需的 Skill/规则/源代码与说明，不包含账号凭证或 API Key。公开前请再次用无痕窗口检查仓库。
+## Contents
+
+- `skill/SKILL.md` describes the workflow and entry point.
+- `skill/GUIDE.md` documents planning inputs, layout, review, and result export.
+- `skill/labels.py`, `skill/plan.py`, and `skill/proof.py` support planning, image-difference checks, review, and contract validation.
+- `skill/SUBMISSION.md` describes the task scope, design, validation, and limitations.
+
+## Use
+
+Start with `skill/SKILL.md`. Provide the source figure, the target label locations or objects, authoritative replacement text, requested language versions, and the case output contract. Use an image-editing model available in the execution environment, then inspect the generated figure and complete the required checks before exporting results.
+
+## Limits
+
+The Skill uses the supplied replacement text and does not choose or translate scientific terminology. It requires an available image-editing model to create the edited figure. OCR can help review rendered labels, but visual inspection remains necessary, and raster images cannot always prove a character's underlying code point. Layouts with ambiguous label targets, missing reference text, or insufficient safe space require review or may remain incomplete.

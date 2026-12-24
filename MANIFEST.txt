@@ -1,7 +1,7 @@
 q01_academic_ppt_template|Round20 V1192|53 files|603850 bytes
 q02_paper_to_academic_ppt|five-v1 joint-v2 ABCDE|35 files|286552 bytes
 q03_academic_ppt_edit|R11|53 files|378695 bytes
-q05_bilingual_figure_typesetting|冻结满分版本|9 files|57653 bytes
+q05_bilingual_figure_typesetting|冻结满分版本|9 files|59128 bytes
 q06_series_figure_style|Round8 merged ABC|32 files|176285 bytes
 q07_multistep_data_analysis|R10 ABC|51 files|267531 bytes
 q08_research_data_visualization|R7 M|42 files|230041 bytes
