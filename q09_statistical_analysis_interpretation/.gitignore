@@ -1,7 +1,0 @@
-credentials.env
-.env
-*.token
-*secret*
-*session*
-__pycache__/
-*.pyc
