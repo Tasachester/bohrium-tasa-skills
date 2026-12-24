@@ -12,7 +12,7 @@ def chart(rows,c,out):
         return matrix(rows,c,out)
     kind=c["kind"];x=c.get("x");y=c["y"];g=c.get("group");name=c.get("id","figure")
     need(name.replace("-","").replace("_","").isalnum(),"simple name required")
-    dpi=c.get("dpi",350);need((dpi>=300 or (dpi>0 and dpi==c.get("_requested_dpi"))),"journal preview requires at least 300 dpi")
+    dpi=c.get("dpi",350);need(dpi>=300,"journal preview requires at least 300 dpi")
     mm=c.get("mm",[170,110]);fs=c.get("font_pt",9);family=c.get("font","DejaVu Sans")
 
     plt.rcParams.update({"font.family":family,"font.size":fs,"pdf.fonttype":42,"ps.fonttype":42,"svg.fonttype":"none",
@@ -74,10 +74,6 @@ def chart(rows,c,out):
                 actual_y=np.array([observed.get(t,np.nan) for t in actual_x])
                 item["breaks"]=[str(t) for t in absent]
                 item["break_rows"]=[r["_row"] for r in unsampled]
-            if c.get("_audit_line"):
-                from r7_I import split
-                matplotlib.rcParams["path.simplify"]=False
-                actual_x,actual_y=split(c,actual_x,actual_y)
             art=ax.plot(actual_x,actual_y,marker=marker,ls="none" if kind=="scatter" else STYLES[j%4],
                         ms=3.8 if n<120 else 2.7,lw=1.1,color=color,alpha=.82,label=k)[0]
             need(np.array_equal(art.get_ydata(),actual_y,equal_nan=True) and list(art.get_xdata())==actual_x,"point drift")
@@ -92,8 +88,6 @@ def chart(rows,c,out):
             if kind=="box":
                 geom=ax.boxplot([yy],positions=[j],widths=.53,showfliers=False,patch_artist=True,whis=1.5,
                     boxprops=dict(facecolor="white",edgecolor=color),medianprops=dict(color=color,lw=2))
-                for key,artist in zip(("quartile","median","whisker-low","whisker-high"),[geom["boxes"][0],geom["medians"][0],*geom["whiskers"]]):
-                    artist.set_gid(f"{key}-{j}")
                 q=np.percentile(yy,[25,50,75])
                 need(np.isclose(geom["medians"][0].get_ydata()[0],q[1]),"median drift")
                 item.update(quartiles=q.tolist(),whiskers=[w.get_ydata()[-1] for w in geom["whiskers"]])
@@ -144,10 +138,6 @@ def chart(rows,c,out):
         need(np.all(np.diff(bins)>0),"non-increasing histogram breaks")
     stamp=[c["xlabel"],c["ylabel"],c.get("panel"),*levels]
     stem=out/name
-    from fitlabels import fit
-    layout_fit=fit(fig,ax,c,details,levels)
-    from binding import annotate,overlap
-    annotate(ax)
     with warnings.catch_warnings(record=True) as ww:
         warnings.simplefilter("always")
         fig.canvas.draw();rend=fig.canvas.get_renderer()
@@ -167,12 +157,11 @@ def chart(rows,c,out):
     if c.get("log_y"):cap+=" Logarithmic y-axis."
     if c.get("log_x"):cap+=" Logarithmic x-axis."
     cap+=f" Axes: {c['xlabel']} × {c['ylabel']}."
-    cap+=overlap(ledger,c)
     (out/(name+".txt")).write_text(cap,encoding="utf8")
     info=dict(config=c,caption=cap,series=ledger,omitted=[r["_row"] for r in rows if any(not r[k] for k in req)],
         ylim=[lo,hi],xlim=list(ax.get_xlim()),scales=[ax.get_xscale(),ax.get_yscale()],tick_labels=ticks,
         font_file=fp,pixels=proof["pixels"],dpi=dpi,pdf_font_stream=bool(proof.get("pdf_fonts")),
-        layout_fit=layout_fit,readability=palette_check(colors[:len(levels)],kind),export_checks=proof,artifacts=files)
+        readability=palette_check(colors[:len(levels)],kind),export_checks=proof,artifacts=files)
     from svgproof import inspect_svg
     info["svg_proof"]=inspect_svg(out/(name+".svg"),info)
     dump(out/(name+".marks.json"),info)

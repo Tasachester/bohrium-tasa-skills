@@ -1,9 +1,12 @@
-# 来源记录
+# Q8 来源与版本
 
-- 题目：Q8 科研数据可视化
-- 候选标签：R7 M
-- 本地源包：08-research-data-visualization\candidates\experiments\r7\delivery\packages\M.zip
-- SHA-256：F1F7ECC23F0EFDD22F71A477D393E2F36ADD7C84B352E878C5816C5325110850
-- 整理时间：2026-12-23
-- 状态：本地整理完成；未执行 GitHub push；未执行 Bohrium 正式提交
-- 说明：R7 M 交付候选；本地验证包，未做新的 Bohrium 正式提交。
+- 题目：科研数据可视化（challenge-9562cc8d）
+- 发布版本：正式最高分原版 #164267
+- 官方最终分：76.6667
+- 源归档：已核实的 20 文件 Skill 原始归档
+- 源归档 SHA-256：`0be4cdd14117c209bb18b9e2501e905b0150ef000e9abb0824aec665dd3ad1bf`
+- 发布文件：`skill/` 下 20 个文件，逐文件从源归档提取
+- 验证：原始归档中的 20 个 `outputs/` 文件与对应保存版本逐文件字节一致；发布前会再次以 Git blob 与归档逐文件比对
+- 版本边界：未把未获正式评分的 R8 本地实验候选当作正式改进版
+- 使用入口：`skill/SKILL.md`
+- 限制：正式隐藏案例、基础 Agent 白板和分项评分不可见；本公开目录不据本地通过数推断平台分

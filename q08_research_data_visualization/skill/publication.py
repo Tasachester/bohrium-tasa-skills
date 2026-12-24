@@ -29,16 +29,6 @@ def setup(c,labels):
             import fitz
             if not _FONT_DIR:
                 _FONT_DIR=tempfile.TemporaryDirectory(prefix="chart-font-")
-                # On Windows the renderer can keep a loaded TrueType file open
-                # until after TemporaryDirectory finalizers run. Release the
-                # in-process font cache first, preserving the source font.
-                import atexit, gc
-                def release_font_handles():
-                    cache = getattr(fm, "_get_font", None)
-                    if hasattr(cache, "cache_clear"):
-                        cache.cache_clear()
-                    gc.collect()
-                atexit.register(release_font_handles)
                 p=Path(_FONT_DIR.name)/"cjk.ttf"
                 p.write_bytes(fitz.Font(fontname="china-s").buffer)
                 fm.fontManager.addfont(str(p))
@@ -62,7 +52,7 @@ def preflight(stem,c,labels,make_gray=False):
     """Reopen all three outputs. Dimensions in mm and raster metadata are distinct checks."""
     from PIL import Image, ImageChops
     mm=c.get("mm",[170,110]);dpi=c.get("dpi",350)
-    need((dpi>=300 or (dpi>0 and dpi==c.get("_requested_dpi"))) and len(mm)==2 and min(mm)>0,"invalid physical target")
+    need(dpi>=300 and len(mm)==2 and min(mm)>0,"invalid physical target")
     labels=[normalized(str(t)) for t in labels if t]
     proof={"target_mm":mm,"target_dpi":dpi,"label_checks":len(labels)}
     with Image.open(stem.with_suffix(".png")) as image:
@@ -130,9 +120,6 @@ def exports(fig,stem,c,labels):
         fig.savefig(stem.with_suffix("."+ext),dpi=c.get("dpi",350),facecolor="white",**kw)
     proof=preflight(stem,c,labels,make_gray=True)
     files={stem.with_suffix("."+e).name:sha(stem.with_suffix("."+e)) for e in ("png","pdf","svg","gray.png")}
-    if c.get("_formats"):
-        from r7_III import extra
-        extra(stem,c,files)
     return files,proof
 
 

@@ -52,8 +52,6 @@ def main(cfg,root,out):
         stage=s;stages.append(dict(start=s,elapsed_s=round(time.perf_counter()-start,4)))
         dump(out/"progress.json",dict(stage=s,state="running",stages=stages))
     try:
-        import hooks
-        cfg=hooks.build(root,cfg,out)
         dump(out/"recipe.json",cfg);dump(out/"versions.json",versions())
         source=Path(__file__).resolve().parent
         for f in source.glob("*.py"):shutil.copyfile(f,out/f.name)
@@ -123,35 +121,15 @@ def main(cfg,root,out):
                     numeric={k for k,v in cfg.get("rules",{}).items() if v.get("type")=="number"}
                     need(set(c["fields"])<=numeric-set(cfg.get("key",[]))-set(cfg.get("categorical",[])),
                          "declare quantitative matrix fields, exclude identifiers and class codes")
-                rec=chart(selected,c,out)
-                if c.get("cvd"):
-                    from vision import check as preview
-                    rec["vision"]=preview(out/c["id"])
-                    if any(v["review_pairs"] for v in rec["vision"].values()):
-                        limits.append(c["id"]+": inspect near-colour series in vision previews. Check marker, hatch or position separately.")
-                plots.append(rec)
+                rec=chart(selected,c,out);plots.append(rec)
                 limits.extend(rec["export_checks"].get("review",[]))
                 dump(out/"figures.json",plots)
                 text+=["",f"![{rec['name']}]({rec['name']}.png)",rec["caption"],c["rationale"]]
-        if plots:
-            checkpoint("readout")
-            from readout import publish
-            publish(out,plots)
-            text+=["","See [figure-level readings](readout.md) and readout.json for numerical details and coverage."]
         checkpoint("report")
         text+=["","## Scope and source",cfg["basis"],"Only configured rules have been applied. Inspect changes.csv and quality.json before interpretation."]+["- "+x for x in limits]
         (out/"report.md").write_text("\n".join(text)+"\n",encoding="utf8")
         report=dict(input=read(out/"source.json"),basis=cfg["basis"],quality=q,queries=sql,summary=summary,tests=tests,charts=plots,limitations=limits,
             status="computed_pending_case_review",evidence=evidence)
-        import q8A
-        dump(out/"contrast.json",q8A.run(cfg,out,report))
-        import q8B
-        dump(out/"alt.json",q8B.run(cfg,out,report))
-        import q8C
-        dump(out/"marks.json",q8C.run(cfg,out,report))
-        from supplement import build as supplement_build
-        supplement_build(out,cfg,report)
-        hooks.audit(out,cfg,report,root)
         dump(out/"report.json",report)
         need(read(out/"report.json")["quality"]==read(out/"quality.json"),"report drift")
         dump(out/"progress.json",dict(state="computed_pending_case_review",stages=stages,seconds=round(time.perf_counter()-start,4)))
