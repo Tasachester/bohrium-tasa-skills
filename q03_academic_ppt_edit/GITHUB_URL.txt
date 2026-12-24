@@ -1,2 +1,1 @@
-﻿https://github.com/Tasachester/bohrium-tasa-skills/tree/main/q03_academic_ppt_edit
-skill/SKILL.md
+https://github.com/Tasachester/bohrium-tasa-skills/tree/2906f2226cec1c7d3bb7399a511628d788460667/q03_academic_ppt_edit

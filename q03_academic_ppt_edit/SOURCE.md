@@ -1,9 +1,9 @@
-# 来源记录
+# 来源与完整性
 
-- 题目：Q3 学术 PPT 生成与编辑
-- 候选标签：R11
-- 本地源包：03-academic-ppt-edit\candidates\experiments\r11\packs\R11.zip
-- SHA-256：235211AED08FD51CCBCE5BA6EA583736EABD23A01E4A8C5933574C28B8FFDE09
-- 整理时间：2026-12-23
-- 状态：本地整理完成；未执行 GitHub push；未执行 Bohrium 正式提交
-- 说明：R11 组合候选；本地验证包，未做新的 Bohrium 正式提交。
+- 题目：Q3 学术 PPT 生成与编辑（ppt-6ad93034）
+- 候选版本：R11
+- 本地候选源包：candidates/experiments/r11/packs/R11.zip
+- 本地候选源包 SHA-256：235211aed08fd51ccbce5ba6ea583736eabd23a01e4a8c5933574c28b8ffde09
+- 校验后的 Playground 归档 SHA-256：d2fa1cdd70cef9e2528da01474f148687b0a97c5b9f2f47f063e73d5bb7ab3cd
+- 校验归档中的 outputs/ 共 50 个文件；本目录 skill/ 与其逐文件字节一致，唯一例外为用于指向固定公开 commit 的自引用 GITHUB_URL.txt。
+- GITHUB_URL.txt 保存本题公开目录的固定 commit URL。
