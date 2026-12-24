@@ -20,11 +20,9 @@ def _region(fig,page,record,warn):
     box=fitz.Rect(c[0]*W,c[1]*H,c[2]*W,c[3]*H)
     scale=min(1.8,900/max(box.width,box.height))
     pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),clip=box,colorspace=fitz.csGRAY,alpha=False)
-    if not pix.width or not pix.height:raise ValueError("blank or uniform crop, check original region")
-    from PIL import Image
-    lo,hi=Image.frombytes("L",(pix.width,pix.height),pix.samples).getextrema()
-    record["gray_range"]=[lo,hi]
-    if lo==hi:raise ValueError("blank or uniform crop, check original region")
+    buf=pix.samples
+    record["gray_range"]=[min(buf),max(buf)] if buf else []
+    if not buf or max(buf)==min(buf):raise ValueError("blank or uniform crop, check original region")
     if page.rotation:
         warn.append("rotated PDF, inspect crop and caption visually")
         return
@@ -118,7 +116,6 @@ def reconcile(plan,story,changes,structure,render,data,diagrams):
         rows.append(dict(page=i,role=s.get("role"),claim=s.get("claim"),seconds=s.get("range_s"),
                          next_question=s.get("story_to_next"),accept=s.get("acceptance"),sources=refs,
                          uncertainty=row.get("uncertainty",""),visuals=visuals,slide_part=o.get("slide"),
-                         inference_checks=s.get("inference_checks",[]),
                          data_links=[v for v in data.get("links",[]) if v.get("page")==i],
                          layout=b.get("layout"),template_matches=o.get("template_matches",{}),
                          editable_text_shapes=o.get("editable_text_shapes",0),notes=b.get("delivered_notes"),

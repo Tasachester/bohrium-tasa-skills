@@ -1,9 +1,8 @@
 """One tool for discovery, editable migration and per-slide verification."""
-import prepare5
 import argparse, json, platform, sys, time
 from pathlib import Path
 from datetime import datetime, timezone
-import evidence, story, paper_map, rehearsal
+import evidence, story, paper_map
 
 def load(p):
     def unique(pairs):
@@ -65,9 +64,6 @@ def checkpoint(pres,path):
     tmp.replace(path)
 
 def construct(plan,root,work,out,changes,issues,warnings):
-    if "edits" in plan:
-        import scoped
-        return scoped.construct(plan,root,work,out,changes,issues,warnings)
     import template, layout, media
     tpl=media.source(root,plan["template"])
     pres=template.open_deck(tpl)
@@ -155,17 +151,15 @@ def capture(root, work, plan):
 def lint(args, root, work):
     import tempfile, data_link, template, case_rules
     problems, alerts = [], []
-    request,case,changes={},{},{}
     narrative={}
     try:
         request = load(args.plan)
         output_names(request)
         case = load(root/"case.json") if (root/"case.json").is_file() else {}
-        prepared=prepare5.process(request,root,case)
-        case_rules.enforce(prepared,case)
-        if "edits" in request and not prepared.get("starter"):
+        case_rules.enforce(request, case)
+        if "edits" in request:
             raise ValueError("paper-to-talk expects a narrative plan, not incremental edit commands")
-        plan, prep = data_link.expand(prepared,root)
+        plan, prep = data_link.expand(request, root)
         problems.extend(prep["issues"])
         alerts.extend(prep["warnings"])
         if not problems:
@@ -196,24 +190,12 @@ def lint(args, root, work):
                     alerts.extend(report["warnings"])
     except Exception as exc:
         problems.append(f"{type(exc).__name__}: {exc}")
-    try:
-        advice=rehearsal.assess(locals().get("plan",request),case,changes)
-        alerts.extend(advice["warnings"])
-    except Exception as exc:
-        alerts.append(f"rehearsal unavailable: {exc}")
-        advice={"pages":[],"warnings":[alerts[-1]]}
-    report = preflight(work, problems, alerts, narrative, advice)
-    print(json.dumps({k:v for k,v in report.items() if k not in ("pages","rehearsal")}, ensure_ascii=False))
+    report = dict(issues=problems, warnings=list(dict.fromkeys(alerts)),
+                  roles=narrative.get("roles",{}),seconds=narrative.get("seconds"),
+                  pages=narrative.get("pages",[]))
+    write(work/"preflight.json", report)
+    print(json.dumps({k:v for k,v in report.items() if k!="pages"}, ensure_ascii=False))
     return int(bool(problems))
-
-
-def preflight(work, problems, alerts, narrative, advice, **details):
-    """A preflight describes the source and native objects only, never PDF success."""
-    report=dict(issues=list(problems),warnings=list(dict.fromkeys(alerts)),rehearsal=advice,
-                roles=narrative.get("roles",{}),seconds=narrative.get("seconds"),
-                pages=narrative.get("pages",[]),**details)
-    write(work/"preflight.json",report)
-    return report
 
 
 def output_names(plan):
@@ -258,34 +240,17 @@ def main(args):
     work.mkdir(parents=True,exist_ok=True)
     if args.mode=="scan": return scan(root,work)
     if args.mode=="lint": return lint(args, root, work)
-    one_pass=args.mode=="produce"
     out.mkdir(parents=True,exist_ok=True)
     path=out/"deck.pptx"
     if args.mode=="build" and (path.exists() or (out/"result.json").exists()):
         raise ValueError("use a fresh destination, keep the prior revision for comparison")
     t=time.monotonic()
-    narrative,advice={},{"pages":[],"warnings":[]}
-    if one_pass:
-        preflight(work,["Preflight in progress. Do not use a previous report."],[],narrative,advice,stage="running")
-    try:
-        if one_pass and args.pdf is not None:
-            raise ValueError("use check --pdf with the actual export of this run after produce")
-        if one_pass and any(out.iterdir()):
-            raise ValueError("use an empty destination to preserve previous revisions")
-        case=load(root/"case.json") if (root/"case.json").is_file() else {}
-        request=load(args.plan)
-        if one_pass and (not isinstance(request,dict) or not isinstance(case,dict)):raise ValueError("plan and case must be JSON objects")
-    except Exception as exc:
-        if not one_pass:raise
-        print(json.dumps(preflight(work,[str(exc)],[],narrative,advice,stage="blocked"),ensure_ascii=False))
-        return 1
+    case=load(root/"case.json") if (root/"case.json").is_file() else {}
+    request=load(args.plan)
     if args.mode=="check":
         import media
         if (out/"final-check.json").is_file():
             raise ValueError("keep the finalized build; use a fresh destination")
-        previous=load(out/"run.json")
-        if previous.get("mode")=="produce" and "preflight_s" not in previous:
-            raise ValueError("fix blocked preflight and produce a fresh build before export")
         if (out/"review.json").is_file():
             review=load(out/"review.json")
             if review.get("status") or any(p.get("observation") for p in review.get("pages",[])):
@@ -295,7 +260,7 @@ def main(args):
             raise ValueError("changed deck or request; rebuild in fresh destination")
         for rel,h in prior["inputs"].items():
             if media.digest(media.source(root,rel))!=h: raise ValueError("changed input: "+rel)
-        for rel,h in previous.get("artifacts",{}).items():
+        for rel,h in load(out/"run.json").get("artifacts",{}).items():
             if media.digest(media.source(out,rel))!=h: raise ValueError("changed output: "+rel)
     issues,warnings=[],[]
     result=dict(case_id=case.get("case_id",case.get("id",request.get("case_id"))),status="partial")
@@ -317,26 +282,18 @@ def main(args):
         import pptx, PIL, media, template, render
         run.update(pptx=pptx.__version__,pillow=PIL.__version__,plan_sha256=media.digest(args.plan))
         import case_rules,data_link
-        if one_pass:
-            output_names(request)
-            if not request.get("template") and not (request.get("starter") and request.get("edits")):raise ValueError("template is required for an editable presentation")
-        prepared=prepare5.process(request,root,case)
-        case_rules.enforce(prepared,case)
-        if "edits" in request and not prepared.get("starter"):
+        case_rules.enforce(request,case)
+        if "edits" in request:
             raise ValueError("paper-to-talk expects a narrative plan, not incremental edit commands")
-        plan,prep=data_link.expand(prepared,root)
+        plan,prep=data_link.expand(request,root)
         collect("data-input",lambda:prep)
         if prep["issues"]:raise ValueError("Correct source bindings before rendering")
         originals=capture(root,work,plan)
         src=collect("evidence",lambda:evidence.audit(plan,root,work))
         narrative=collect("story",lambda:story.audit(plan,{**src,"issues":[],"warnings":[]}))
         diagrams=collect("figures",lambda:paper_map.inspect_figures(plan,root,work))
-        if one_pass:
-            write(work/"figures.json",diagrams)
-            write(work/"story.json",narrative)
-            if issues:raise ValueError("Fix source or narrative issues before slide generation")
         changes={}
-        if args.mode=="build" or one_pass:
+        if args.mode=="build":
             write(out/"request.json",request)
             write(out/"plan.json",plan)
             tpl=construct(plan,root,work,out,changes,issues,warnings)
@@ -356,25 +313,7 @@ def main(args):
         if type(case.get("seconds")) in (int,float) and changes["seconds"]>case["seconds"]:
             issues.append("speaking time exceeds case.seconds")
         data=collect("data",lambda:data_link.verify(path,plan,root,changes))
-        try:
-            advice=rehearsal.assess(plan,case,changes)
-            write(out/"rehearsal.json",advice)
-            run["reports"]["rehearsal"]="rehearsal.json"
-            warnings.extend("rehearsal: "+msg for msg in advice["warnings"])
-        except Exception as exc:
-            warnings.append(f"rehearsal unavailable: {exc}")
         struct=collect("structure",lambda:template.audit(path,tpl,plan,changes))
-        if one_pass:
-            if issues:raise ValueError("Resolve native slide or data checks before export")
-            # Only this validated in-process build may reach the renderer. No cached slide is reused.
-            if media.digest(path)!=changes["deck_sha256"]:raise ValueError("deck changed before export")
-            if media.digest(args.plan)!=run["plan_sha256"] or request!=load(args.plan):
-                raise ValueError("plan changed before export")
-            if originals!=capture(root,work,plan) or case!=(load(root/"case.json") if (root/"case.json").is_file() else {}):
-                raise ValueError("inputs changed before export")
-            run["preflight_s"]=round(time.monotonic()-t,3)
-            preflight(work,issues,warnings,narrative,advice,stage="native_verified",
-                      plan_sha256=run["plan_sha256"],deck_sha256=changes["deck_sha256"])
         r=collect("render",lambda:render.export(path,out,pdf=args.pdf))
         alignment=collect("page-map",lambda:paper_map.reconcile(plan,narrative,changes,struct,r,data,diagrams))
         deliver(plan,out,r)
@@ -391,8 +330,6 @@ def main(args):
         if not issues: result["status"]="needs_review"
     except Exception as exc:
         issues.append(f"processing failed: {type(exc).__name__}: {exc}")
-        if one_pass and "preflight_s" not in run:
-            preflight(work,issues,warnings,narrative,advice,stage="blocked")
     missing=[k for k in required(case.get("output_contract")) if k and (k not in result or result[k] is None or result[k]=="")]
     if missing:
         issues.append("complete original output_contract fields: "+", ".join(missing))
@@ -410,7 +347,7 @@ def main(args):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
-    p.add_argument("mode",choices=["scan","lint","build","produce","check"])
+    p.add_argument("mode",choices=["scan","lint","build","check"])
     for key,default in dict(root="/input",work="/app/work",out="/app/output",
                             plan="/app/work/plan.json",pdf=None).items():
         p.add_argument("--"+key,type=Path,default=default)

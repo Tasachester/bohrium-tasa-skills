@@ -63,18 +63,3 @@ python -B "$S/deck.py" produce
 对成对测量，尽量引用同一终点、同一单位下两组的原始命名读数。逐页看 story.json 的 comparisons，核对标题、讲稿和表格所指的对象与大小方向。 只改获准的原生对象、单元格及备注。检查 structure.json 的 remaining_literals，核对旧值是否仍被引用，受保护的页面只记录偏差。按 rehearsal 复核实际讲稿。 见 [说明与边界](REVIEW.md)。
 
 检查双列表头单位与源读数，在 structure.json 查看 text_fit，优先修正有 overflow risk 的改稿页。继承字号的估算须以实际渲染为准。
-
-
-## 可选增强操作
-
-本包增加结论范围核验、按行名更新表格、受保护页资源比对、按指定时点计算差值、原稿标题定位与撤回检查。遇到这些需求请先读 [增强说明](ENHANCED.md)，用同参数的 enrich.py 入口执行 lint 或 produce，核对工作目录中的 enhanced.json，再按原流程完成真实导出和复核。原 deck.py 接口保持可用。增强检查不能替代实际审阅。
-
-
-## 模板、来源及百分点评审
-
-建议对新稿、模板迁移和需要核查讲稿的编辑，先读 [操作说明](ADVANCE.md)，用 advance.py 执行相同参数的 lint、produce、check。它包含前述增强入口的能力，并逐条记录讲稿前提、时间引文及原生占位符。审阅所有自动调整和保留项。原 deck.py 和 enrich.py 继续支持既有流程。独立自测用 probe10.py。
-
-
-## R11 新增操作
-
-涉及联合定位、表图同源同步、多轮编辑与回退时，先读 [增量编辑说明](FLOW.md)，用 flow.py 调用 lint、produce 和 check。保留原有入口与完成条件。新能力使用本机已有依赖，未提供任何预制结果。

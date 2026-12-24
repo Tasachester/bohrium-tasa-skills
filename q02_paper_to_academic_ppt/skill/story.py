@@ -6,7 +6,6 @@ from collections import defaultdict
 from difflib import SequenceMatcher
 import unicodedata
 from source_checks import check_quantities, check_owners
-from inference import audit as audit_inference
 
 LABEL=re.compile(r"(?<![a-zA-Z])(?P<tag>fig(?:ure)?s?|tab(?:le)?s?|eq(?:uation)?s?|图|表|式)\.?\s*[(（]?\s*(?P<num>S?\d+(?:[.-]\d+)*)(?:\s*[(（]([a-z])[)）]|([a-z])(?![a-z]))?",re.I)
 ROLES={"question","method","result","limit"}
@@ -145,7 +144,6 @@ def audit(plan,src):
         if not usable:bad.append("no located scientific source")
         quantities=check_quantities(r,usable,bad,warn)
         owners=check_owners(r,usable,bad,warn)
-        inferences=audit_inference(r,usable,checked,bad,warn)
         if "result" in role.split("+"):
             if not any(e.get("owner")=="paper" and e.get("kind") in ("measurement","analysis","demonstration","theory","synthesis") for e in usable):
                 bad.append("result needs a paper-owned finding, proof, synthesis or demonstration")
@@ -208,7 +206,7 @@ def audit(plan,src):
         facts=[{**c,**{key:e[key] for key in ("owner","kind","supports") if key in e}} for e,c in zip(refs,checked) if isinstance(e,dict)]
         pages.append(dict(page=n,role=role,claim=claim,story_to_next=bridge,range_s=[elapsed,elapsed+duration],
                           notes_estimate_s=round(pace,1),references=facts,labels=sorted(mentioned),
-                          quantity_checks=quantities,owner_checks=owners,label_checks=labels,inference_checks=inferences,
+                          quantity_checks=quantities,owner_checks=owners,label_checks=labels,
                           bindings=r.get("bindings",[]),uncertainty=r.get("uncertainty",""),
                           acceptance=r.get("accept",""),issues=bad,warnings=list(dict.fromkeys(warn))))
         elapsed+=duration

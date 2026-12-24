@@ -1,6 +1,5 @@
 """Inspect actual input. Reconcile verified artifacts with the specific case contract."""
 import argparse,hashlib,json,os,sys,shutil,csv,sqlite3,platform,importlib.metadata as md
-import re,math
 from pathlib import Path
 def need(x,msg):
     if not x: raise ValueError(msg)
@@ -12,9 +11,7 @@ def sha(p):
 def read(p):
     def pairs(items):
         obj=dict(items);need(len(obj)==len(items),"duplicate JSON keys");return obj
-    def reject(value):
-        raise ValueError("nonfinite JSON value "+value)
-    return json.loads(Path(p).read_text(encoding="utf-8-sig"),object_pairs_hook=pairs,parse_constant=reject)
+    return json.loads(Path(p).read_text(encoding="utf-8-sig"),object_pairs_hook=pairs)
 def dump(p,obj):
     p=Path(p);p.parent.mkdir(parents=True,exist_ok=True)
     t=p.with_name(p.name+".tmp");t.write_text(json.dumps(obj,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf8")
@@ -25,7 +22,7 @@ def inside(root,name,exists=True):
     return p
 def versions():
     v={"python":platform.python_version(),"sqlite":sqlite3.sqlite_version}
-    for n in ["numpy","pandas","matplotlib","scipy","openpyxl","xlrd","Pillow","PyMuPDF","CairoSVG"]:
+    for n in ["numpy","pandas","matplotlib","scipy","openpyxl","Pillow","PyMuPDF","CairoSVG"]:
         try:v[n]=md.version(n)
         except md.PackageNotFoundError:pass
     return v
@@ -60,10 +57,7 @@ def pointer(value,path):
     need(path.startswith("/"),"expected a JSON Pointer")
     for k in path[1:].split("/"):
         k=k.replace("~1","/").replace("~0","~")
-        if isinstance(value,list):
-            need(re.fullmatch("0|[1-9][0-9]*",k),"invalid JSON array index "+k)
-            value=value[int(k)]
-        else:value=value[k]
+        value=value[int(k)] if isinstance(value,list) else value[k]
     return value
 def bind(x,root,files):
     if isinstance(x,list):return [bind(v,root,files) for v in x]
@@ -74,53 +68,36 @@ def bind(x,root,files):
     if isinstance(x,str) and x.startswith("@file:"):
         name=x[6:];need(name in files,"not selected "+name);return name
     return x
-from output_rules import check_result
-
-def artifacts(spec):
-    if isinstance(spec,dict):
-        for v in spec.values():yield from artifacts(v)
-    elif isinstance(spec,list):
-        for v in spec:yield from artifacts(v)
-    elif isinstance(spec,str) and spec.startswith("@json:"):
-        yield spec[6:].partition("#")[0]
-
-def check_runs(src,files,plan,root):
-    # Only call the installed verifier. No code in a candidate output directory is imported.
-    runs={inside(src,plan["run_dir"],False)} if plan.get("run_dir") else set()
-    for name in [*files,*artifacts(plan["result"])]:
-        need(isinstance(name,str) and not Path(name).is_absolute() and ".." not in Path(name).parts
-             and Path(name).as_posix()==name,"noncanonical artifact path")
-        f=inside(src,name)
-        folder=f.parent
-        if (folder/"recipe.json").is_file() and (folder/"progress.json").is_file():
-            need((folder/"hashes.json").is_file(),"partial run; supply verified subset separately, not an unfinished run")
-            need(f.name=="hashes.json" or f.name in read(folder/"hashes.json"),"not a verified artifact "+name)
-            runs.add(folder)
-    if runs:
-        from verify import check
-        for run in sorted(runs):
-            check(run,root)
-            report=read(run/"report.json")
-            if report["status"]=="partial":
-                status=bind(plan["result"].get("status"),src,files)
-                need(plan.get("acknowledge_partial") is True and str(status).lower()
-                     not in ("complete","success","passed","done","ok","completed","成功","完成"),
-                     "disclose partial results before delivery")
-
-def finish(case,src,dest,plan,root=None):
+def validate(v,c,p="$"):
+    if isinstance(c,list):
+        for f in c:
+            k=f if isinstance(f,str) else f.get("name",f.get("field")) if isinstance(f,dict) else None
+            if k:need(k in v,p+" missing "+k)
+        return
+    if not isinstance(c,dict):return
+    if "enum" in c:need(v in c["enum"],p+" enum mismatch")
+    if "const" in c:need(v==c["const"],p+" const mismatch")
+    types={"number":(float,int),"integer":(int,),"string":(str,),"boolean":(bool,),"object":(dict,),"array":(list,),"null":(type(None),)}
+    typ=c.get("type")
+    if isinstance(typ,str) and typ in types:need(type(v) in types[typ],p+" must be "+typ)
+    if isinstance(v,list):
+        need(c.get("minItems",0)<=len(v)<=c.get("maxItems",10**10),p+" length")
+        for i,r in enumerate(v):validate(r,c.get("items",{}),p+f"[{i}]")
+    if isinstance(v,dict):
+        props=c.get("properties",{})
+        req=c.get("required",c.get("required_fields",c.get("fields",[])))
+        if isinstance(req,dict):req=list(req)
+        if isinstance(req,list):validate(v,req,p)
+        for k,a in v.items():
+            if k in props:validate(a,props[k],p+"."+k)
+            elif c.get("additionalProperties") is False:raise ValueError("unrecognized field "+k)
+def finish(case,src,dest,plan):
     files=plan["files"];need(len(files)==len(set(files)) and "result.json" not in files,"duplicate or reserved path")
-    for sub in plan.get("complete_runs",[]):
-        folder=inside(src,sub,False)
-        files=list(dict.fromkeys(files+[(Path(sub)/x).as_posix() for x in [*read(folder/"hashes.json"),"hashes.json"]]))
-    need(isinstance(plan["result"],dict),"result must be an object")
-    check_runs(src,files,plan,root)
-    doc=bind(plan["result"],src,files)
-    need(doc.get("case_id",case["case_id"])==case["case_id"],"stale case_id")
-    doc["case_id"]=case["case_id"]
-    import binding
-    binding.check(case.get("output_contract",{}),plan,doc,src,files)
-    review=check_result(doc,case.get("output_contract",{}),files)
-    for item in review:print("Manual review:",item)
+    doc=bind(plan["result"],src,files);doc["case_id"]=case["case_id"]
+    c=case.get("output_contract",{})
+    if isinstance(c,dict) and "case_id" in c:validate(doc,list(c))
+    validate(doc,c)
+    if isinstance(c,dict) and "result_schema" in c:validate(doc,c["result_schema"])
     need(not dest.exists() or not list(dest.iterdir()),"choose empty destination to avoid mixing revisions")
     hashes={}
     for name in files:
@@ -141,8 +118,6 @@ if __name__=="__main__":
     a.add_argument("--out",type=Path,default=Path("/app/output"));args=a.parse_args()
     case=read(args.root/"case.json")
     if args.mode=="scan":
-        ls=inspect(args.root);dump(args.work/"inventory.json",dict(case_id=case["case_id"],output_contract=case.get("output_contract",{}),files=ls,versions=versions()))
+        ls=inspect(args.root);dump(args.work/"inventory.json",dict(files=ls,versions=versions()))
         print(case["case_id"],case.get("output_contract"),[x["path"] for x in ls][:60])
-    else:
-        need(args.root.resolve()!=args.out.resolve() and args.root.resolve() not in args.out.resolve().parents,"separate output and input")
-        finish(case,args.work,args.out,read(args.plan),args.root)
+    else:finish(case,args.work,args.out,read(args.plan))

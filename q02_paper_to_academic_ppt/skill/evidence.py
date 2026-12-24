@@ -194,42 +194,6 @@ def _numbers(text):
     return set(re.findall(r'[−+-]?\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?%?', text))
 
 
-def _physical_pages(root, rows):
-    """Gather requested PDF pages by actual file so aliases share the same lookup."""
-    requests={}
-    for slide in rows:
-        if not isinstance(slide,dict) or not isinstance(slide.get('evidence'),list):continue
-        for ref in slide['evidence']:
-            if not isinstance(ref,dict):continue
-            name=ref.get('file')
-            if not isinstance(name,str) or not name.lower().endswith('.pdf'):continue
-            try:
-                path=Path(name)
-                if path.is_absolute() or '..' in path.parts:continue
-                source=(root/path).resolve()
-                if root not in source.parents:continue
-                ids=requests.setdefault(source,set())
-                m=re.fullmatch(r'p([1-9]\d{0,8})',str(ref.get('loc')))
-                if m:ids.add(int(m[1]))
-            except (OSError,ValueError,RuntimeError):continue
-    return requests
-
-def _cited(path,requested):
-    # Full scan still reads every page. Always read directly from the original
-    # for the later audit, with the same text extraction settings.
-    if requested:
-        try:
-            import fitz
-            with fitz.open(path) as pdf:
-                total=len(pdf)
-                if not pdf.needs_pass:
-                    blocks={'p'+str(n):pdf[n-1].get_text() for n in sorted(requested) if n<=total}
-                    return blocks,{'backend':'PyMuPDF'},total
-        except Exception:
-            pass  # The original adapter supplies fallbacks and a detailed error.
-    blocks,info=_read(path)
-    return blocks,info,len(blocks)
-
 def audit(plan, root, work):
     """Re-read each cited original once. Half-open offsets refer to whitespace-folded units."""
     root, work = Path(root).resolve(), Path(work)
@@ -246,8 +210,6 @@ def audit(plan, root, work):
     if not isinstance(slides, list) or not slides:
         issues.append('no slide plan to check')
         slides = []
-    requested=_physical_pages(root,slides)
-    normalized={}
     for n, slide in enumerate(slides, 1):
         page = {'slide': n, 'title': slide.get('title'), 'evidence': []}
         pages.append(page)
@@ -275,16 +237,15 @@ def audit(plan, root, work):
                     raise ValueError(f'missing or out-of-root source {name}')
                 rel = source.relative_to(root).as_posix()
                 if rel not in cache:
-                    cache[rel] = (_sha(source), *_cited(source,requested.get(source)))
-                digest, blocks, info, total = cache[rel]
+                    cache[rel] = (_sha(source), *_read(source))
+                digest, blocks, info = cache[rel]
                 row.update(sha256=digest, resolved_file=rel, **info)
                 if rel.casefold() in ('case.json','task.md') or rel.casefold().startswith('environment/'):
                     row['metadata'] = True
                     warnings.append(f'{key}: task metadata cannot certify paper findings')
                 if prior.get(rel) and prior[rel] != digest:
                     raise ValueError('source changed since inspection; re-index and review ' + rel)
-                if (rel,loc) not in normalized:normalized[rel,loc]=_fold(_block(blocks, loc))
-                block=normalized[rel,loc]
+                block = _fold(_block(blocks, loc))
                 quote, visual = ref.get('quote', ''), ref.get('visual', '')
                 if not isinstance(quote, str) or not isinstance(visual, str):
                     raise ValueError('quote and visual must be text')
@@ -340,7 +301,7 @@ def audit(plan, root, work):
         record = {k:item[k] for k in ('file','locators','sha256','blank_pages','error') if k in item}
         record['locator_to_slide_ref'] = links
         if rel.lower().endswith('.pdf'):
-            total = item.get('locator_count') or (cache[rel][3] if rel in cache else 0)
+            total = item.get('locator_count') or (len(cache[rel][1]) if rel in cache else 0)
             if total:
                 record['uncited_pages'] = [p for p in range(1,total+1) if f'p{p}' not in links]
         coverage.append(record)

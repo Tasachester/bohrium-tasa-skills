@@ -29,34 +29,17 @@ def adjust(ps,mode):
 def test(rows,c,rng,alpha):
     method=c["method"];y=c["y"];group=c.get("group")
     need(c.get("design") and c.get("rationale"),"state design evidence and selection before testing")
-    need(y in rows[0],"unknown outcome "+y)
-    if method in ("pearson","spearman","slope"):
-        if group:
-            need(isinstance(c.get("stratum"),str) and c["stratum"] and "levels" not in c,
-                 "association with group requires one explicit stratum per test; omit group only for a pooled estimate")
-        else:
-            need("stratum" not in c and "levels" not in c,"association stratum requires group")
-    if method=="paired":
-        need(c.get("pair_id") in rows[0],"pair identifier required")
-        eligible=[(r[group],r[c["pair_id"]]) for r in rows if r[group] in c["levels"]]
-        need(len(set(eligible))==len(eligible) and all(k.strip() for _,k in eligible),"duplicate or missing pairing key")
-    clean=[r for r in rows if r[y] and (not group or r[group])]
+    clean=[r for r in rows if r.get(y) and (not group or r[group])]
     out=dict(method=method,outcome=y,unit=c["unit"],design=c["design"],selection=c["rationale"],
         interval_level=1-alpha,interval_scope="pointwise, unadjusted",alternative="two-sided for signed contrasts, upper tail for omnibus")
     if method in ("pearson","spearman","slope"):
-        a=[r for r in clean if r[c["x"]] and (not group or r[group]==c["stratum"])]
-        n=len(a);need(n>=4,"too few pairs")
-        if group:out.update(group=group,stratum=c["stratum"])
-        if c.get("subject"):
-            ids=[r[c["subject"]] for r in a]
-            need(all(x.strip() for x in ids) and len(set(ids))==n,"repeated or missing subject in association")
+        a=[r for r in clean if r[c["x"]]];n=len(a);need(n>=4,"too few pairs")
         x,z=(np.array([float(r[k]) for r in a]) for k in [c["x"],y])
-        need(np.isfinite(x).all() and np.isfinite(z).all(),"nonfinite predictor or response")
-        need(np.ptp(x)>0 and np.ptp(z)>0,"constant variable")
+        need(np.ptp(x)*np.ptp(z)>0,"constant variable")
         out.update(n=n,rows=[r["_row"] for r in a],excluded=len(rows)-n,x=c["x"])
         if method=="slope":
             fit=st.linregress(x,z);b=fit.slope;need(fit.stderr>0,"zero regression SE")
-            out.update(se=fit.stderr,statistic=b/fit.stderr,df=n-2,p=fit.pvalue,effect=b,intercept=fit.intercept,
+            out.update(statistic=b/fit.stderr,df=n-2,p=fit.pvalue,effect=b,intercept=fit.intercept,
                 effect_name="OLS slope per predictor unit",ci=interval(b,fit.stderr*st.t.ppf(1-alpha/2,n-2)),
                 residual_normality=sw(z-fit.intercept-b*x),r2=fit.rvalue**2)
         elif method=="pearson":
@@ -67,21 +50,16 @@ def test(rows,c,rng,alpha):
             def rho(ix):return st.spearmanr(x[ix],z[ix]).statistic
             out.update(statistic=r,p=p,effect=r,ci=boot([np.arange(n)],rho,rng,alpha),effect_name="Spearman rho, paired-row percentile bootstrap",warning="asymptotic p, small samples need permutation")
         return out
-    levels=c["levels"]
-    need(isinstance(levels,list) and all(isinstance(v,str) and v.strip() for v in levels),"levels must be an exact list")
-    need(c.get("contrast") is True or not {r[group] for r in rows if r[group]}-set(levels),
-         "unlisted groups; specify contrast:true for a planned subset")
-    need(len(set(levels))==len(levels)>=2,"declare unique ordered groups")
+    levels=c["levels"];need(len(set(levels))==len(levels)>=2,"declare unique ordered groups")
     by=[[r for r in clean if r[group]==g] for g in levels]
     arrays=[np.asarray([float(r[y]) for r in rr]) for rr in by]
-    need(all(np.isfinite(a).all() for a in arrays),"nonfinite response")
     n=[len(a) for a in arrays];need(min(n)>=2,"a group has fewer than two observations")
     out.update(levels=levels,n=n,summary=[basic(a) for a in arrays],rows=[[r["_row"] for r in rr] for rr in by],
         excluded=len(rows)-sum(n),normality=[sw(a) for a in arrays])
     if method=="paired":
         need(len(by)==2,"paired contrast requires two levels")
         ids=c["pair_id"];pairs=[{r[ids]:float(r[y]) for r in rr} for rr in by]
-        need(all(len(d)==m and all(k.strip() for k in d) for d,m in zip(pairs,n)),"duplicate or empty pairing key")
+        need(all(len(d)==m and "" not in d for d,m in zip(pairs,n)),"duplicate or empty pairing key")
         common=sorted(pairs[0].keys()&pairs[1].keys())
         complete=[{r[ids]:r["_row"] for r in rr} for rr in by]
         out.update(n_pairs=len(common),n=len(common),eligible_n=n,excluded=len(rows)-2*len(common),
@@ -90,14 +68,14 @@ def test(rows,c,rng,alpha):
         d=np.asarray([pairs[0][k]-pairs[1][k] for k in common]);df=len(d)-1
         need(df>=1 and np.ptp(d)>0,"insufficient nonconstant paired differences")
         diff=float(d.mean());se=float(d.std(ddof=1)/np.sqrt(df+1))
-        out.update(se=se,pairs=common,unmatched=sorted(pairs[0].keys()^pairs[1].keys()),normality=sw(d),
+        out.update(pairs=common,unmatched=sorted(pairs[0].keys()^pairs[1].keys()),normality=sw(d),
             effect_name="mean paired difference, first minus second",effect=diff,dz=diff/d.std(ddof=1),
             statistic=diff/se,df=df,p=2*st.t.sf(abs(diff/se),df),ci=interval(diff,se*st.t.ppf(1-alpha/2,df+0)),
             paired_summary=[basic(np.array([g[k] for k in common])) for g in pairs])
         out["summary"]=out["paired_summary"]
         return out
     if c.get("subject"):
-        z=[r[c["subject"]] for rr in by for r in rr];need(all(k.strip() for k in z) and len(set(z))==len(z),"independence violated by repeated IDs")
+        z=[r[c["subject"]] for rr in by for r in rr];need("" not in z and len(set(z))==len(z),"independence violated by repeated IDs")
     if all(np.ptp(a)==0 for a in arrays):raise ValueError("constant groups")
     f,p=st.levene(*arrays,center="median");out["brown_forsythe"]={"F":float(f),"p":float(p)} if np.isfinite(f) else None
     if method in ("welch","student","mannwhitney"):
@@ -139,34 +117,17 @@ def test(rows,c,rng,alpha):
     return out
 def infer(rows,cfg):
     alpha=cfg.get("alpha",.05);need(0<alpha<1,"alpha")
-    need(cfg.get("on_unavailable","stop") in ("stop","record"),"on_unavailable must be stop or record")
     rng=np.random.default_rng(cfg.get("seed",421))
     out=[];families={}
     for i,c in enumerate(cfg.get("tests",[])):
-        need(c.get("alternative","two-sided")=="two-sided","one-sided alternative not implemented")
-        for key,unit in (("y","unit"),("x","x_unit")):
-            if key not in c or (key=="x" and c["method"]!="slope"):continue
-            u=c.get(unit,"")
-            need(isinstance(u,str) and u.strip().lower() not in ("","?","unknown","未知"),"declare "+unit)
-            target=cfg.get("rules",{}).get(c[key],{}).get("target_unit")
-            need(not target or target==u,unit+" differs from dictionary")
-        try:
-            with warnings.catch_warnings(record=True) as w:
-                warnings.simplefilter("once");v=test(rows,c,rng,alpha)
-                v["warnings"]=[str(x.message) for x in w][:8]
-            need(math.isfinite(v["p"]) and math.isfinite(v["effect"]),"undefined test")
-        except (ValueError,ArithmeticError) as exc:
-            if cfg.get("on_unavailable")!="record":raise
-            v=dict(method=c["method"],outcome=c["y"],unit=c["unit"],levels=c.get("levels"),
-                   status="not_estimable",reason=str(exc),effect=None,ci=None,p=None,p_adjusted=None)
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("once");v=test(rows,c,rng,alpha)
+            v["warnings"]=[str(x.message) for x in w][:8]
+        need(math.isfinite(v["p"]),"undefined test")
         families.setdefault(c.get("family","main"),[]).append(i);out.append(v)
     for family,idx in families.items():
         method=cfg.get("adjust","holm") if len(idx)>1 else "none"
-        for i,q in zip(idx,adjust([out[j]["p"] if out[j]["p"] is not None else 1.0 for j in idx],method)):
-            v=out[i];v.update(family=family,adjust=method,alpha=alpha,family_size=len(idx))
-            if v["p"] is None:continue
-            v["p_adjusted"]=float(q)
-            v["effect_unit"]=v["unit"] if v["method"] in ("paired","student","welch") else (
-                v["unit"]+"/"+cfg["tests"][i]["x_unit"] if v["method"]=="slope" else "unitless")
-            v["interpretation"]=("Evidence against this null" if q<alpha else "Insufficient evidence against this null, not evidence of equivalence")+f" at alpha {alpha}. Effect unit: {v['effect_unit']}. Check design, units and interval. No causal claim."
+        for i,q in zip(idx,adjust([out[j]["p"] for j in idx],method)):
+            v=out[i];v.update(family=family,adjust=method,p_adjusted=float(q),alpha=alpha)
+            v["interpretation"]=("Evidence against this null" if q<alpha else "Insufficient evidence against this null, not evidence of equivalence")+f" at alpha {alpha}. Check design, units and interval. No causal claim."
     return out

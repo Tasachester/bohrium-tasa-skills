@@ -2,11 +2,10 @@
 
 这是本题可公开整理的 GitHub 发布目录。
 
-- 候选版本：R10 ABC
+- 候选版本：正式最高分归档 #162942 / 71.00
 - 实际代码：skill/
-- 运行入口和限制：请先阅读 skill/SKILL.md、skill/SUBMISSION.md 和相关 GUIDE.md
-- Bohrium 公开链接：在 GITHUB_URL.txt 填写本仓库真实 URL
+- Skill 文件：正式归档中的 14 个文本文件
+- 使用入口和限制：请先阅读 skill/SKILL.md、skill/SUBMISSION.md 及其引用的说明文件
+- 公开链接：见 GITHUB_URL.txt
 
-R10 ABC 组合候选；包含行级溯源和连接审计。
-
-本目录只包含发布所需的 Skill/规则/源代码与说明，不包含账号凭证或 API Key。公开前请再次用无痕窗口检查仓库。
+本目录只包含本题 Skill、必要资源和发布说明，不包含账号凭证、API Key、运行日志、正式测试答案或平台提交产物。

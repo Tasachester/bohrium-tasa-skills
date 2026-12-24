@@ -36,7 +36,6 @@ def extract(prs, work, key):
         row = {"page": n, "objects": [], "notes": ""}
         if s.has_notes_slide and s.notes_slide.notes_text_frame is not None:
             row["notes"] = s.notes_slide.notes_text_frame.text
-            row["note_runs"] = [r.text for para in s.notes_slide.notes_text_frame.paragraphs for r in para.runs]
         for o in walk(s.shapes):
             item = {"id":o.shape_id, "name":o.name, "kind":str(o.shape_type)}
             try:
@@ -55,7 +54,6 @@ def extract(prs, work, key):
                                 crop=[o.crop_left,o.crop_top,1-o.crop_right,1-o.crop_bottom])
                 elif o.has_text_frame:
                     item["text"] = o.text
-                    item["runs"] = [r.text for para in o.text_frame.paragraphs for r in para.runs]
             except Exception as e:
                 item["review"] = str(e)
             row["objects"].append(item)

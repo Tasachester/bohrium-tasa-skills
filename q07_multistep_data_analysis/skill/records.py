@@ -21,28 +21,7 @@ def table(root,opt):
             need(re.match(r"(?i)^\s*(SELECT|WITH)\b",sql),"read only select required")
             cur=c.execute(sql,opt.get("params",[]));trace.update(sql=sql,parameters=opt.get("params",[]))
             names=[x[0] for x in cur.description];rows=[(i,row) for i,row in enumerate(cur,1)]
-            kinds={type(None):"null",int:"integer",str:"text",float:"real",bytes:"blob"}
-            trace["observed_storage"]={k:dict(collections.Counter(kinds[type(row[j])] for _,row in rows))
-                                       for j,k in enumerate(names)}
         finally:c.close()
-    elif kind=="xls":
-        import xlrd
-        book=xlrd.open_workbook(str(path),on_demand=True)
-        try:
-            need("sheet" in opt or book.nsheets==1,"choose sheet")
-            sheet=book.sheet_by_name(opt.get("sheet",book.sheet_names()[0]))
-            header=opt.get("header",1)
-            need(1<=header<=sheet.nrows,"invalid header row")
-            trace["sheet"]=sheet.name
-            names=sheet.row_values(header-1)
-            def value(r,j):
-                cell=sheet.cell(r,j)
-                need(cell.ctype!=xlrd.XL_CELL_ERROR,f"Excel error at row {r+1} column {j+1}")
-                if cell.ctype in (xlrd.XL_CELL_BLANK,xlrd.XL_CELL_EMPTY):return None
-                if cell.ctype==xlrd.XL_CELL_DATE:return xlrd.xldate_as_datetime(cell.value,book.datemode).isoformat()
-                return cell.value
-            rows=[(i+1,[value(i,j) for j in range(sheet.ncols)]) for i in range(header,sheet.nrows)]
-        finally:book.release_resources()
     elif kind in ("xlsx","xlsm"):
         import openpyxl
         wb=openpyxl.load_workbook(path,data_only=True,read_only=True)
@@ -50,8 +29,6 @@ def table(root,opt):
         ws=wb[opt.get("sheet",wb.sheetnames[0])];trace["sheet"]=ws.title
         seq=ws.iter_rows(min_row=opt.get("header",1),values_only=True)
         names=next(seq);rows=list(enumerate(seq,opt.get("header",1)+1));wb.close()
-        import excel
-        trace["formula_cells"]=excel.inspect(path,ws.title,opt.get("accept_cached_formulas"))
     elif kind in ("json","jsonl"):
         def pairs(items):
             need(len(dict(items))==len(items),"duplicate field in source JSON")
@@ -78,14 +55,11 @@ def table(root,opt):
     cols=[ren.get(k,k) for k in names]
     need(cols and len(set(cols))==len(cols) and all(k.strip() for k in cols) and "_row" not in cols,"duplicate, blank or reserved column")
     trace.update(mapping=dict(zip(names,cols)),n=len(rows))
-    # Conversion of SQL NULL to an empty exported CSV cell should remain detectable.
-    if kind in ("db","sqlite","sqlite3","xls","xlsx","xlsm","json","jsonl"):
-        trace["null_rows"]={k:[str(i) for i,r in rows if r[j] is None] for j,k in enumerate(cols)}
     data=[]
     for i,row in rows:
         need(len(row)==len(cols),f"ragged or blank row at {i}")
         data.append(dict(zip(cols,map(string,row)),_row=str(i)))
-    need(data or (kind in ("db","sqlite","sqlite3") and opt.get("expected_rows")==0),"empty input")
+    need(data,"empty input")
     return data,trace
 def save(path,rows,cols=None):
     with Path(path).open("w",encoding="utf-8",newline="") as f:
@@ -95,24 +69,10 @@ def decimal(x):
 def reconcile(root,opt,rows):
     b,t=table(root,opt)
     fields=opt["compare"]
-    need(isinstance(fields,list) and fields and len(set(fields))==len(fields)
-         and set(fields)<=set(b[0])&set(rows[0]) and "_row" not in fields,"declare distinct common columns")
-    need(isinstance(opt.get("numeric",[]),list) and set(opt.get("numeric",[]))<=set(fields),"numeric comparison fields must be selected")
+    need(fields and set(fields)<=set(b[0])&set(rows[0]),"declare common columns")
     def pack(r):return tuple(decimal(r[k]) if k in opt.get("numeric",[]) and r[k]!="" else r[k] for k in fields)
     x,y=[collections.Counter(map(pack,s)) for s in (rows,b)]
-    def surplus(records,excess):
-        # Equal observations need not have unique source IDs. These rows are representatives,
-        # not claims about which member of an identical block is "the" extra one.
-        found=[]
-        for r in records:
-            key=pack(r)
-            if excess[key]:
-                excess[key]-=1
-                found.append(dict(row=r["_row"],values={f:r[f] for f in fields}))
-        return found
-    return dict(database_or_table=t,columns=fields,only_source=sum((x-y).values()),only_check=sum((y-x).values()),
-                source_surplus=surplus(rows,x-y),check_surplus=surplus(b,y-x),match=x==y,
-                comparison="equal after declared numeric conversion; null and empty compared as blank; multiplicity retained")
+    return dict(database_or_table=t,columns=fields,only_source=sum((x-y).values()),only_check=sum((y-x).values()),match=x==y)
 def profile(rows,keys):
     from collections import Counter
     out={}
@@ -156,24 +116,7 @@ import decimal as decimal_module
 def clean(rows,cfg):
     rules=cfg.get("rules",{});metric=cfg.get("metric");cols=list(rows[0])
     need(set(rules)<=set(cols) and set(cfg.get("key",[]))<=set(cols),"missing dictionary or key column")
-    key_fields=cfg.get("key",[])
-    need(isinstance(key_fields,list) and len(set(key_fields))==len(key_fields) and "_row" not in key_fields and "_row" not in rules,
-         "use actual field names; _row is reserved")
-    for label in ["compare_fields","compare_numbers"]:
-        if label not in cfg: continue
-        arr=cfg[label]
-        need(isinstance(arr,list) and (arr or label=="compare_numbers") and len(set(arr))==len(arr)
-             and set(arr)<=set(cols[:-1]),"empty, unknown or repeated "+label)
-    need(set(cfg.get("compare_numbers",[]))<=set(cfg.get("compare_fields",cols[:-1])),"compare_numbers must refer to included fields")
-    for k,rule in rules.items():
-        for name in ("allowed","missing"):
-            if name in rule:
-                expected=(dict,list) if name=="missing" else (list,)
-                need(isinstance(rule[name],expected) and all(isinstance(v,str) for v in rule[name]),"invalid "+name+" for "+k)
-        if "unit_column" in rule:
-            need(rule["unit_column"] in cols[:-1] and rule["unit_column"]!=k and rule.get("target_unit")
-                 and rule.get("factors") and rule.get("type")=="number","check unit declaration: "+k)
-    changes=[];issues=[];cleaned=[];groups=collections.defaultdict(list);rejected=[];log=[]
+    changes=[];issues=[];cleaned=[];seen={};groups=collections.defaultdict(list);rejected=[];log=[]
     def event(r,k,code,before,after,action):
         changes.append(dict(row=r["_row"],field=k,reason=code,before=before,after=after,action=action))
     for row in rows:
@@ -211,7 +154,7 @@ def clean(rows,cfg):
             if r[col]!=target:event(r,col,"unit",r[col],target,"convert");r[col]=target
         keys=cfg.get("key",[])
         key=tuple(r[k] for k in keys)
-        if keys and not all(k.strip() for k in key):
+        if keys and not all(key):
             event(row,",".join(keys),"missing_key",str(key),"","quarantine");bad=True
         if bad:rejected.append(row);continue
         cleaned.append(r)
@@ -227,8 +170,7 @@ def clean(rows,cfg):
             return r[k]
         equal=len({tuple(val(r,k) for k in fields) for r in grp})==1
         policy=cfg.get("duplicates","flag") if equal else cfg.get("conflicts","quarantine")
-        need(policy in ("flag","quarantine","first","last","retain"),"unknown duplicate policy")
-        if policy=="retain":need(cfg.get("retain_reason","").strip(),"state why repeated records are distinct")
+        need(policy in ("flag","quarantine","first","last"),"unknown duplicate policy")
         log.append(dict(key=list(key),rows=[r["_row"] for r in grp],equal=equal,policy=policy))
         exclude=grp if policy=="quarantine" else grp[1:] if policy=="first" else grp[:-1] if policy=="last" else []
         for r in exclude:
@@ -237,20 +179,14 @@ def clean(rows,cfg):
     rejected+=[row for row in rows if row["_row"] in removed]
     need(len(rows)==len(kept)+len(rejected),"count reconciliation")
     summary=dict(input=len(rows),output=len(kept),excluded=len(rejected),duplicates=log,
-        issues_by_field={k:dict(collections.Counter(s for _,field,s in issues if field==k)) for k in sorted(rules.keys()|{key for _,key,_ in issues})},
+        issues_by_field={k:dict(collections.Counter(s for _,field,s in issues if field==k)) for k in rules.keys()|{key for _,key,_ in issues}},
         changed_by_field=dict(collections.Counter(a["field"] for a in changes if a["before"]!=a["after"] and a["reason"] not in ("missing_key","duplicate","key_conflict"))),
         before=profile(rows,cols[0:-1]),after=profile(kept,cols[0:-1]))
     active={r["_row"] for r in kept}
     summary["disposition"]={"kept":sorted(active),"excluded":[r["_row"] for r in rejected]}
     summary["unresolved"]=[a for a in changes if a["row"] in active and a["after"] and
         (a["action"]=="flag" or a["reason"] in ("invalid_number","unknown_unit","invalid_date","censored"))]
-    summary["unresolved_keys"]=[g for g in log if g["policy"]=="flag"]
-    # Matching measurements without a declared unique key are not proof of duplication.
-    signatures=collections.defaultdict(list)
-    for r in kept:
-        signatures[tuple(r[k] for k in cols if k!="_row")].append(r["_row"])
-    summary["repeated_content"]=[v for v in signatures.values() if len(v)>1]
-    summary["key_policy"]="specified: "+str(key_fields) if key_fields else "No declared key; repeated contents retained."
+    summary["unresolved_keys"]=[g for g in log if g["policy"]=="flag" and not g["equal"]]
     summary["field_audit"]={}
     for k in cols[:-1]:
         records=[c for c in changes if c["field"]==k and c["reason"] not in ("missing_key","duplicate","key_conflict")]
@@ -266,7 +202,7 @@ def prepare(cfg,root,out):
     rows,trace=table(root,cfg["source"]);dump(out/"source.json",trace);save(out/"snapshot.csv",rows)
     if cfg.get("check"):
         extra=reconcile(root,cfg["check"],rows);dump(out/"reconcile.json",extra)
-        need(extra["match"] or (cfg["check"].get("differences_allowed") is True and cfg["check"].get("difference_reason","").strip()),"table mismatch: inspect reconcile.json")
+        need(extra["match"] or cfg["check"].get("differences_allowed"),"table mismatch: inspect reconcile.json")
     cleaned,excluded,changes,counts=clean(rows,cfg)
     save(out/"clean.csv",cleaned,list(rows[0]));save(out/"excluded.csv",excluded,list(rows[0]))
     save(out/"changes.csv",changes,["row","field","reason","before","after","action"])

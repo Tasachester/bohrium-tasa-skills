@@ -8,9 +8,6 @@ def quantiles(x):
     return statistics.quantiles(x,n=4,method="inclusive")
 def describe(data,s):
     by=s.get("by",[]);fields=s["fields"];result=[]
-    need(isinstance(by,list) and isinstance(fields,list) and fields and
-         len(fields)==len(set(fields)) and len(by)==len(set(by)) and
-         set(fields+by)<=set(data[0])-{"_row"},"invalid summary fields or grouping")
     groups=collections.defaultdict(list)
     for r in data:groups[tuple(r[k] for k in by)].append(r)
     for group,rows in sorted(groups.items()):
@@ -29,17 +26,10 @@ def describe(data,s):
 def query(root,settings,out):
     rec=[]
     for i,q in enumerate(settings):
-        try:
-            rows,log=table(root,q)
-            if "expected_rows" in q:
-                need(len(rows)==q["expected_rows"],f"query {i+1}: unexpected row count")
-            file=f"query_{i+1}.csv";save(out/file,rows,[*log["mapping"].values(),"_row"])
-            rec.append(dict(file=file,source=log,count=len(rows),purpose=q["purpose"],preview=rows[:5]))
-            dump(out/"queries.json",rec)
-        except Exception as exc:
-            dump(out/"query-failure.json",dict(index=i+1,file=q.get("file"),sql=q.get("sql"),reason=str(exc),
-                 status="failed",completed=i))
-            raise
+        rows,log=table(root,q)
+        file=f"query_{i+1}.csv";save(out/file,rows)
+        rec.append(dict(file=file,source=log,count=len(rows),purpose=q["purpose"],preview=rows[:5]))
+        dump(out/"queries.json",rec)
     return rec
 def quality_report(q,s):
     out=["# "+s["title"],"",s["purpose"],"",
@@ -52,174 +42,85 @@ def quality_report(q,s):
         out.append(f"|{k}|{b['blank']}/{b['n']}|{a['blank']}/{a['n']}|{a['distinct']}|{q['changed_by_field'].get(k,0)}|{d}|")
     out+=["","* Counts are change events across the initial rows, including quarantined rows. Blank counts use the indicated stage denominator. Issue codes include nonblank sentinels.",""]
     return out
-
-def narrative(cfg,report):
-    """Render from verified numeric values only. Never substitute a prior run's text."""
-    text=quality_report(report["quality"],cfg)
-    for r in report["queries"]:
-        text.append(f"{r['purpose']} — {r['count']} records in {r['file']}.")
-    if report.get("population"):
-        pop=report["population"]
-        text+=["",f"Before filtering: {pop['input']}; selected {pop['selected']}; "
-                  f"filtered out {len(pop['filtered'])}; analysis rows {pop['analysis_rows']}. "
-                  "See population.json for excluded rows and reshape decisions."]
-    if report.get("reconciliation"):
-        mirror=report["reconciliation"]
-        text.append(f"Mirror match: {mirror['match']}. Surplus occurrences: source {mirror['only_source']}, "
-                    f"mirror {mirror['only_check']}. See reconcile.json.")
-    text.extend([report["quality"]["key_policy"],
-                 f"Identical-content groups retained: {len(report['quality']['repeated_content'])}. No automatic deletion by content."])
-    summary=report["summary"]
-    for i,d in enumerate(summary):
-        text.append(f"- {d['field']} {d['group']} · valid n={d['n']}, missing={d['missing']}, mean={d.get('mean')}, "
-                    f"sample SD={d.get('sd')}, median={d.get('median')}, unit={d['unit']}. "
-                    f"Range [{d.get('min')}, {d.get('max')}], IQR={d.get('iqr')}, "
-                    f"flagged n={len(d['outlier_rows']) if d.get('outlier_rows') is not None else 'not evaluated'}. "
-                    f"[report.json#/summary/{i}; source_rows in cohort.csv]")
-    if summary:text+=["","Linear quartiles. 1.5 IQR flags are descriptive only. No IQR call if n < 4 or IQR = 0. "
-                         "SQL cross-checks in crosscheck.json use the analytic population, not the raw database."]
-    for i,d in enumerate(report["tests"]):
-        if d.get("status")=="not_estimable":
-            text.extend(["",f"### {d['method']} · {d['outcome']} {d.get('levels')}",
-                         f"Not estimable: {d['reason']}. Family {d['family']} retains {d['family_size']} planned tests."])
-            continue
-        if "n_pairs" in d:
-            text.append(f"Complete pairs {d['n_pairs']}, unmatched IDs {d['unmatched']}, eligible group counts before matching {d['eligible_n']}.")
-        label=f"{d['group']}={d['stratum']}" if "stratum" in d else d.get("levels","")
-        text+=["",f"### {d['method']} · {d['outcome']} {label}",d["selection"],d["design"],
-               f"n={d['n']}. {d['effect_name']} = {d['effect']}, {d['interval_level']:.1%} pointwise interval {d['ci']}. Response unit {d['unit']}.",
-               f"Statistic {d['statistic']}, df {d.get('df','not applicable')}, raw p {d['p']}, {d['adjust']} p {d['p_adjusted']}.",d["interpretation"],
-               f"Source rows and diagnostics: report.json#/tests/{i}."]
-        if "scope" in d:
-            text.extend([f"Analysis denominators: {d['scope']}. Family size {d['family_size']}.",
-                         "Diagnostics: "+str(d["diagnostics"])])
-        else:
-            text.append("Diagnostics: "+str({k:d[k] for k in ("normality","brown_forsythe","residual_normality") if k in d}))
-        if d.get("warning"):text.append(d["warning"])
-        text.extend(d.get("warnings",[]))
-        if d["method"]=="ols":
-            text.append(f"Other terms: {d['covariates']}, references {d['references']}. {d['covariance']} SE. R²={d['r2']:.6g}. Influence flags: {len(d['influence'])}.")
-    for c,rec in zip(cfg.get("charts",[]),report["charts"]):
-        text+=["",f"![{rec['name']}]({rec['name']}.png)",rec["caption"],c["rationale"],f"Mark sources: {rec['ledger']}."]
-    text+=["","## Scope and source",cfg["basis"],
-           "Only configured rules have been applied. Inspect changes.csv and quality.json before interpretation."]+["- "+x for x in report["limitations"]]
-    return "\n".join(text)+"\n"
-
-def main(cfg,root,out,resume_from=None):
-    import stages
-    if cfg.get('strata_checks') and not any(k in cfg for k in ('describe','tests','charts')):
-        cfg=dict(cfg,describe=[])
+def main(cfg,root,out):
     need(not out.exists() or not list(out.iterdir()),"choose an empty run directory")
     need(root.resolve()!=out.resolve() and root.resolve() not in out.resolve().parents,"separate output and source")
     out.mkdir(exist_ok=True,parents=True)
-    start=time.perf_counter();stage="setup";history=[]
+    start=time.perf_counter();stage="setup";stages=[]
     def checkpoint(s):
         nonlocal stage
-        stage=s;history.append(dict(start=s,elapsed_s=round(time.perf_counter()-start,4)))
-        dump(out/"progress.json",dict(stage=s,state="running",stages=history))
+        stage=s;stages.append(dict(start=s,elapsed_s=round(time.perf_counter()-start,4)))
+        dump(out/"progress.json",dict(stage=s,state="running",stages=stages))
     try:
         dump(out/"recipe.json",cfg);dump(out/"versions.json",versions())
         source=Path(__file__).resolve().parent
         for f in source.glob("*.py"):shutil.copyfile(f,out/f.name)
         checkpoint("read_dictionary")
-        need(cfg["basis"] and cfg["purpose"] and cfg["title"],"record title, rules and source locator")
+        evidence=[dict(file=a,sha256=sha(inside(root,a))) for a in cfg.get("references",[])]
+        need(cfg["basis"] and cfg["purpose"],"record rules and source locator")
+        dump(out/"references.json",dict(basis=cfg["basis"],files=evidence))
         checkpoint("import_and_clean")
-        initial=stages.originals(cfg,root)
-        case_summary={}
-        if (root/"case.json").is_file():
-            case=read(inside(root,"case.json"))
-            case_summary=dict(case_id=case["case_id"],sha256=initial["case.json"],output_contract=case.get("output_contract",{}))
-            dump(out/"case_contract.json",case_summary)
-            need(cfg.get("case_id",case["case_id"])==case["case_id"],"case_id mismatch")
-        analysis=any(k in cfg for k in ("describe","tests","charts"))
-        if resume_from:
-            checkpoint("validate_checkpoint")
-            stages.resume(cfg,root,out,resume_from,initial)
-            if cfg.get("charts"):need((out/"cohort.csv").is_file(),"no existing cohort: recompute")
-        else:
-            evidence=[dict(file=a,sha256=initial[a]) for a in cfg.get("references",[])]
-            dump(out/"references.json",dict(basis=cfg["basis"],files=evidence))
-            rows,q=prepare(cfg,root,out)
-            import r7B
-            dump(out/"population-proof.json",r7B.audit(root,cfg,out))
-            checkpoint("queries")
-            query(root,cfg.get("queries",[]),out)
-            summary=[];tests=[]
-            if analysis:
-                checkpoint("cohort")
-                need(not q["unresolved"] and not q["unresolved_keys"],"resolve flagged values or key conflicts before analysis; see quality.json")
-                selected=stages.select(rows,cfg,out)
-                checkpoint("summary")
-                for spec in cfg.get("describe",[]):
-                    for k in spec["fields"]:
-                        target=cfg.get("rules",{}).get(k,{}).get("target_unit")
-                        need(not target or spec.get("units",{}).get(k)==target,"summary unit differs from dictionary")
-                    summary+=describe(selected,spec)
-                dump(out/"crosscheck.json",stages.sql_crosscheck(selected,summary))
-                if cfg.get("tests"):
-                    checkpoint("inference")
-                    from inference import infer
-                    tests=infer(selected,cfg)
+        rows,q=prepare(cfg,root,out)
+        text=quality_report(q,cfg)
+        checkpoint("queries")
+        sql=query(root,cfg.get("queries",[]),out)
+        for r in sql:text.append(f"{r['purpose']} — {r['count']} records in {r['file']}.")
+        summary=[];tests=[];plots=[];limits=list(cfg.get("limits",[]))
+        # Separate storage corrections from any case-authorized analytical population.
+        if any(k in cfg for k in ("describe","tests","charts")):
+            checkpoint("cohort")
+            need(not q["unresolved"] and not q["unresolved_keys"],"resolve flagged values or key conflicts before analysis; see quality.json")
+            def include(r):return all(r[k] in values for k,values in cfg.get("filter_in",{}).items())
+            selected=[r for r in rows if include(r)]
+            need(selected,"empty selected population")
+            if cfg.get("melt"):
+                spec=cfg["melt"];m=[]
+                for k in spec["columns"]:
+                    for r in selected:
+                        need(spec["variable"] not in r and spec["value"] not in r,"melt would overwrite")
+                        m.append({**r,spec["variable"]:k,spec["value"]:r[k],"_row":r["_row"]+":"+k})
+                selected=m
+            need(selected,"empty analysis set")
+            save(out/"cohort.csv",selected)
+            text+=["",f"Analysis rows {len(selected)}. Filters and reshaping are recorded in recipe.json."]
+            checkpoint("summary")
+            for spec in cfg.get("describe",[]):summary+=describe(selected,spec)
             dump(out/"descriptive.json",summary)
-            dump(out/"tests.json",tests)
-            checkpoint("seal_analysis")
-            stages.seal(cfg,root,out,initial)
-        import units7
-        dump(out/"unit-paths.json",units7.audit(cfg))
-        checkpoint("visualization")
-        q=read(out/"quality.json")
-        plots=[]
-        if cfg.get("charts"):
-            from chart import chart
-            with (out/"cohort.csv").open(encoding="utf8",newline="") as stream:
-                selected=list(csv.DictReader(stream))
-            for c in cfg["charts"]:
+            for d in summary:
+                text.append(f"- {d['field']} {d['group']} · valid n={d['n']}, missing={d['missing']}, mean={d.get('mean')}, sample SD={d.get('sd')}, median={d.get('median')}, unit={d['unit']}.")
+            if summary:text+=["","Linear quartiles. 1.5 IQR flags are descriptive only. No IQR call if n < 4 or IQR = 0."]
+            if cfg.get("tests"):
+                checkpoint("inference")
+                from inference import infer
+                tests=infer(selected,cfg);dump(out/"tests.json",tests)
+                for d in tests:
+                    if "n_pairs" in d:
+                        text.append(f"Complete pairs {d['n_pairs']}, unmatched IDs {d['unmatched']}, eligible group counts before matching {d['eligible_n']}.")
+                    text+=["",f"### {d['method']} · {d['outcome']} {d.get('levels','')}",d["selection"],d["design"],
+                        f"n={d['n']}. {d['effect_name']} = {d['effect']}, {d['interval_level']:.1%} pointwise interval {d['ci']}. Response unit {d['unit']}.",
+                        f"Statistic {d['statistic']}, df {d.get('df','not applicable')}, raw p {d['p']}, {d['adjust']} p {d['p_adjusted']}.",d["interpretation"]]
+                    if d["ci"] is None:limits.append("Interval unavailable for "+d["outcome"])
+            checkpoint("visualization")
+            for c in cfg.get("charts",[]):
+                from chart import chart
                 need(c["id"] not in [r["name"] for r in plots],"repeated chart id")
-                plots.append(chart(selected,c,out))
+                rec=chart(selected,c,out);plots.append(rec)
+                text+=["",f"![{rec['name']}]({rec['name']}.png)",rec["caption"],c["rationale"]]
         checkpoint("report")
-        tests=read(out/"tests.json");summary=read(out/"descriptive.json")
-        limits=list(cfg.get("limits",[]))
-        for d in tests:
-            if d.get("status")=="not_estimable":
-                limits.append(f"{d['method']} {d['outcome']}: {d['reason']}. Unavailable test retained in family, no observed p.")
-            elif d["ci"] is None:limits.append("Interval unavailable for "+d["outcome"])
-        if q["unresolved"] or q["unresolved_keys"]:limits.append("Cleaning flags unresolved; do not use for inference")
-        def optional(name,default):return read(out/name) if (out/name).exists() else default
-        mirror=optional("reconcile.json",None)
-        if mirror and not mirror["match"]:limits.append("Reported source mismatch: "+cfg["check"]["difference_reason"])
-        state="partial" if q["unresolved"] or q["unresolved_keys"] or any(d["ci"] is None for d in tests) else "computed_pending_case_review"
-        report=dict(case=case_summary,input=read(out/"source.json"),basis=cfg["basis"],quality=q,queries=optional("queries.json",[]),
-                    summary=summary,tests=tests,charts=plots,limitations=limits,population=optional("population.json",None),
-                    reconciliation=mirror,status=state,evidence=read(out/"references.json")["files"])
-        import q7A
-        dump(out/"flow.json",q7A.run(cfg,out,report))
-        import q7B
-        dump(out/"influence.json",q7B.run(cfg,out,report))
-        import q7C
-        dump(out/"bounds.json",q7C.run(cfg,out,report))
+        text+=["","## Scope and source",cfg["basis"],"Only configured rules have been applied. Inspect changes.csv and quality.json before interpretation."]+["- "+x for x in limits]
+        (out/"report.md").write_text("\n".join(text)+"\n",encoding="utf8")
+        report=dict(input=read(out/"source.json"),basis=cfg["basis"],quality=q,queries=sql,summary=summary,tests=tests,charts=plots,limitations=limits,
+            status="computed_pending_case_review",evidence=evidence)
         dump(out/"report.json",report)
-        import r7A
-        (out/"briefing.html").write_text(r7A.make(out),encoding="utf8",newline="\n")
-        (out/"report.md").write_text(narrative(cfg,report),encoding="utf8")
-        from brief import output
-        output(out)
-        import workflow
-        workflow.run(out)
-        import answer
-        answer.run(out)
         need(read(out/"report.json")["quality"]==read(out/"quality.json"),"report drift")
-        need(initial==stages.originals(cfg,root),"source changed before delivery")
-        dump(out/"progress.json",dict(state=state,stages=history,seconds=round(time.perf_counter()-start,4)))
+        dump(out/"progress.json",dict(state="computed_pending_case_review",stages=stages,seconds=round(time.perf_counter()-start,4)))
         dump(out/"hashes.json",{p.name:sha(p) for p in sorted(out.iterdir()) if p.is_file()})
-        print(state,q["input"],q["output"],len(summary),"summaries",len(tests),"tests",len(plots),"charts")
+        print("Computed",q["input"],q["output"],len(summary),"summaries",len(tests),"tests",len(plots),"charts")
     except Exception as e:
-        from workflow import failure
-        dump(out/"recovery.json",failure(stage,cfg))
-        dump(out/"progress.json",dict(state="partial",failed=stage,error=type(e).__name__,reason=str(e),stages=history))
+        dump(out/"progress.json",dict(state="partial",failed=stage,error=type(e).__name__,reason=str(e),stages=stages))
         raise
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser();p.add_argument("recipe",type=Path);p.add_argument("--root",type=Path,default=Path("/input"))
     p.add_argument("--out",type=Path,default=Path("/app/work/run"))
-    p.add_argument("--resume-from",type=Path,help="reuse sealed analysis; only charts, title and limits can change")
-    a=p.parse_args();main(read(a.recipe),a.root,a.out,a.resume_from)
+    a=p.parse_args();main(read(a.recipe),a.root,a.out)

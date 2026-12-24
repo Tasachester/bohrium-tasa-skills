@@ -9,10 +9,8 @@
 
 ## 推断配置
 
-仅按设计启用 tests。顶层 alpha 默认 0.05，seed 默认 421，adjust 可为 holm、bh、bonferroni、none。每项声明 method、y、unit、design、rationale、可选 family。检验族按科学问题预定义，族内多项默认 Holm。levels 为有序字符串组名，差值按首组减次组。独立样本建议填 subject 检查重复 ID，须先核实抽样单位。分组时给 group 与 levels，paired 需要 pair_id。总体关联给 x，省略 group。组内关联声明 group 和单一 stratum，每层一项；多项按科学目的设置 family。subject 非空且一对数值只对应一个独立对象。写明所有单位和假设。tests.json 保存完整数值和证据，CI 是未按族校正的逐项区间，切勿将其与调整后 p 机械对齐。
+仅按设计启用 tests。顶层 alpha 默认 0.05，seed 默认 421，adjust 可为 holm、bh、bonferroni、none。每项声明 method、y、unit、design、rationale、可选 family。检验族按科学问题预定义，族内多项默认 Holm。levels 为有序字符串组名，差值按首组减次组。独立样本建议填 subject 检查重复 ID，须先核实抽样单位。分组时给 group 与 levels，paired 需要 pair_id。连续关联给 x，省略 group。写明所有单位和假设。tests.json 保存完整数值和证据，CI 是未按族校正的逐项区间，切勿将其与调整后 p 机械对齐。
 
 - welch 为两组异方差 t，student 仅用于有合理等方差依据者。估计原单位均值差、SE、双侧 t 区间及补充标准化量 Hedges g 近似。paired 是配对差的单样本 t，仅完整且唯一的配对参与，另列缺对键和配对分母。
 - anova、welch_anova、kruskal 用于多个独立组。经典与 Welch F 都附描述性 η²，后者不冒充加权模型参数。kruskal 报 H 和 (H−k+1)/(N−k)。mannwhitney 报双侧 U 及首组较大的概率差 Cliff δ。以上效应区间在组内重抽 3000 次取百分位数。若分布形状不同，秩检验不能直接称为中位数检验。
 - pearson 使用 Fisher z 近似区间，spearman 的 p 是渐近结果、区间按行对抽样，slope 是带截距一元最小二乘，需核实线性、独立、残差和方差。样本很小、退化或重复严重时报告限制，按需另做精确或置换检验。接口范围外的分类、混合模型、模型验证、复杂方差或指定变换一律按现场要求另做，不偷换成上述方法。
-
-比较多个组时明确 levels 的全部实际非空标签。仅做预设子集时声明 "contrast":true 并写选择理由。斜率需 x_unit，单位为响应单位除以预测量单位。内置有方向的对比只支持双侧检验，总体 F、H 取上尾。单侧任务须按指定方法扩展。
