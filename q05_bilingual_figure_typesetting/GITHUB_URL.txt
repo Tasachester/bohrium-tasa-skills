@@ -1,2 +1,2 @@
-https://github.com/Tasachester/bohrium-tasa-skills/tree/6243163bfbeea5c0adbb93719aac799040567f12/q05_bilingual_figure_typesetting
+https://github.com/Tasachester/bohrium-tasa-skills/tree/final-20261224/q05_bilingual_figure_typesetting
 skill/SKILL.md

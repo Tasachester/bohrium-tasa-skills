@@ -1,2 +1,2 @@
-﻿https://github.com/Tasachester/bohrium-tasa-skills/tree/main/q09_statistical_analysis_interpretation
+https://github.com/Tasachester/bohrium-tasa-skills/tree/final-20261224/q09_statistical_analysis_interpretation
 skill/SKILL.md

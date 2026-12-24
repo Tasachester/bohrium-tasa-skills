@@ -1,2 +1,2 @@
-﻿https://github.com/Tasachester/bohrium-tasa-skills/tree/main/q02_paper_to_academic_ppt
+https://github.com/Tasachester/bohrium-tasa-skills/tree/final-20261224/q02_paper_to_academic_ppt
 skill/SKILL.md

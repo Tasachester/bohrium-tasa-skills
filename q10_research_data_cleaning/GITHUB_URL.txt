@@ -1,2 +1,2 @@
-https://github.com/Tasachester/bohrium-tasa-skills/tree/0f8b576729246c6b82ea3248a6cee6c90b004045/q10_research_data_cleaning
+https://github.com/Tasachester/bohrium-tasa-skills/tree/final-20261224/q10_research_data_cleaning
 skill/SKILL.md

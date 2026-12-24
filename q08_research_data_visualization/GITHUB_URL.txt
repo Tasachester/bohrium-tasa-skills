@@ -1,2 +1,2 @@
-﻿https://github.com/Tasachester/bohrium-tasa-skills/tree/main/q08_research_data_visualization
+https://github.com/Tasachester/bohrium-tasa-skills/tree/final-20261224/q08_research_data_visualization
 skill/SKILL.md

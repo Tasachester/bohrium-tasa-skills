@@ -1,2 +1,2 @@
-﻿https://github.com/Tasachester/bohrium-tasa-skills/tree/main/q06_series_figure_style
+https://github.com/Tasachester/bohrium-tasa-skills/tree/final-20261224/q06_series_figure_style
 skill/SKILL.md
