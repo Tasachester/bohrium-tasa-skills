@@ -31,6 +31,9 @@ def render(cfg,r):
     mirror=r.get('mirror') or r.get('reconciliation')
     if mirror:
         lines+=['','源表与镜像按重复次数比较，'+('一致。' if mirror['match'] else '有差异，见 reconcile.json。')]
+    if r.get('check_failure'):
+        f=r['check_failure']
+        lines+=['',f"数据库镜像核对未完成：{label(f['file'])} 在 {label(f['operation'])} 阶段失败，原因：{label(f['reason'])}。主源分析保留，未用镜像补造观测。"]
     for query in r['queries']:
         lines+=['',f"查询「{label(query['purpose'])}」返回 {query['count']} 行，见 {label(query['file'])}。"]
     if r['tests']:

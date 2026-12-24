@@ -111,6 +111,22 @@ def series_check(rows,c,d):
 def verify_charts(p,rows,report,recipe):
     charts=report["charts"]
     need(len(charts)==len(recipe.get("charts",[])),"missing figure")
+    panel=recipe.get("panel_set")
+    if panel is not None:
+        need(isinstance(panel,list) and panel,"panel_set must be a nonempty chart-id list")
+        need(len(panel)==len(set(panel)),"panel_set contains duplicate chart id")
+        by_id={c.get("id"):c for c in recipe.get("charts",[]) if isinstance(c,dict) and c.get("id")}
+        units={}
+        for name in panel:
+            need(isinstance(name,str) and name in by_id,"panel_set references missing chart "+str(name))
+            field=by_id[name].get("y")
+            need(isinstance(field,str) and field,"panel_set chart requires a y field "+name)
+            unit=recipe.get("rules",{}).get(field,{}).get("target_unit") or recipe.get("units",{}).get(field)
+            need(isinstance(unit,str) and unit.strip(),"panel_set chart lacks declared y unit "+name)
+            units[name]=unit.strip()
+        distinct=sorted(set(units.values()))
+        need(len(distinct)==1,"panel_set y units differ: "+", ".join(f"{k}={v}" for k,v in units.items()))
+        need(report.get("panel_units")==dict(chart_ids=panel,units=units,shared_unit=distinct[0]),"shared panel unit ledger")
     if charts:need(charts==read(p/"figures.json"),"chart index drift")
     for entry,c in zip(charts,recipe.get("charts",[])):
         name=c["id"]

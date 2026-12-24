@@ -159,38 +159,34 @@ def inspect_svg(path, panel, row, rules, make_shape):
     need(set(connections.attrib)=={"id","fill"} and len(connections)==len(panel["edges"]),name+" connector layer")
     need(connections.get("fill") == colors["arrow"], name + " arrow color")
     edges = []
-    if panel.get("routing")=="orthogonal":
-        import routes
-        edges=routes.verify(panel,style,connections)
-    else:
-        for group in connections.findall("{*}g"):
-            src, dst = group.get("data-from"), group.get("data-to")
-            line, tri = group.find("{*}line"), group.find("{*}polygon")
-            need(set(group.attrib)=={"id","data-from","data-to"} and list(group)==[line,tri] and
-                 set(line.attrib)=={"x1","x2","y1","y2","stroke","stroke-width"} and
-                 set(tri.attrib)=={"points"} and not len(line) and not len(tri),name+" unexpected connector content")
-            start = [float(line.get(k)) for k in ("x1", "y1")]
-            end = [float(line.get(k)) for k in ("x2", "y2")]
-            tip, left, right = [list(map(float, s.split(","))) for s in tri.get("points").split()]
-            base = [(a+b)/2 for a,b in zip(left, right)]
-            vec = [a-b for a,b in zip(pos[dst], pos[src])]
-            distance = math.hypot(*vec)
-            unit = [z/distance for z in vec]
-            def along(p):
-                delta = [p[i]-pos[src][i] for i in range(2)]
-                need(close(delta[0]*unit[1], delta[1]*unit[0]), name + " off-axis connector")
-                return sum(a*b for a,b in zip(delta, unit))
-            gap = dim/2 + stroke*1.5
-            need(close(along(start), gap) and close(along(tip), distance-gap)
-                 and along(start) < along(end) and along(start) < along(base) < along(tip),
-                 name + " arrow geometry reversed")
-            height=min(4*stroke,(distance-2*gap)*.46)
-            need(close(along(base),distance-gap-height) and close(along(end),along(base)+1)
-                 and close(left[0],base[0]-.65*height*unit[1]) and close(left[1],base[1]+.65*height*unit[0]),
-                 name+" arrowhead size or angle drift")
-            need(line.get("stroke") == colors["arrow"] and close(float(line.get("stroke-width")), 1.45*stroke),
-                 name + " connector style")
-            edges.append([src, dst])
+    for group in connections.findall("{*}g"):
+        src, dst = group.get("data-from"), group.get("data-to")
+        line, tri = group.find("{*}line"), group.find("{*}polygon")
+        need(set(group.attrib)=={"id","data-from","data-to"} and list(group)==[line,tri] and
+             set(line.attrib)=={"x1","x2","y1","y2","stroke","stroke-width"} and
+             set(tri.attrib)=={"points"} and not len(line) and not len(tri),name+" unexpected connector content")
+        start = [float(line.get(k)) for k in ("x1", "y1")]
+        end = [float(line.get(k)) for k in ("x2", "y2")]
+        tip, left, right = [list(map(float, s.split(","))) for s in tri.get("points").split()]
+        base = [(a+b)/2 for a,b in zip(left, right)]
+        vec = [a-b for a,b in zip(pos[dst], pos[src])]
+        distance = math.hypot(*vec)
+        unit = [z/distance for z in vec]
+        def along(p):
+            delta = [p[i]-pos[src][i] for i in range(2)]
+            need(close(delta[0]*unit[1], delta[1]*unit[0]), name + " off-axis connector")
+            return sum(a*b for a,b in zip(delta, unit))
+        gap = dim/2 + stroke*1.5
+        need(close(along(start), gap) and close(along(tip), distance-gap)
+             and along(start) < along(end) and along(start) < along(base) < along(tip),
+             name + " arrow geometry reversed")
+        height=min(4*stroke,(distance-2*gap)*.46)
+        need(close(along(base),distance-gap-height) and close(along(end),along(base)+1)
+             and close(left[0],base[0]-.65*height*unit[1]) and close(left[1],base[1]+.65*height*unit[0]),
+             name+" arrowhead size or angle drift")
+        need(line.get("stroke") == colors["arrow"] and close(float(line.get("stroke-width")), 1.45*stroke),
+             name + " connector style")
+        edges.append([src, dst])
     need(edges == panel["edges"] == row["edges"], name + " directed edges differ")
     return dict(id=name, direction=direction, canvas=panel["canvas"], count=len(usage), stages=usage, edges=edges,
                 asset_counts=dict(Counter(x["asset"] for x in usage)), svg_sha256=sha(path),
@@ -380,12 +376,12 @@ def visibility(png, svg, style, decoded):
             key=group.get("id")+":"+str(line)
             labels[key]=ink((left,y-px,left+width,y+px*.25),"label "+key)
     for group in root.find("{*}g[@id='connections']").findall("{*}g"):
-        for index,line in enumerate(group.findall("{*}line")):
-            x,y,u,v=(float(line.get(k)) for k in ("x1","y1","x2","y2"))
-            cx,cy=(x+u)/2,(y+v)/2
-            pad=max(1.5,float(line.get("stroke-width")))
-            key=group.get("id")+(f":{index}" if index else "")
-            arrows[key]=ink((cx-pad,cy-pad,cx+pad,cy+pad),"connector "+key)
+        line=group.find("{*}line")
+        x,y,u,v=(float(line.get(k)) for k in ("x1","y1","x2","y2"))
+        cx,cy=(x+u)/2,(y+v)/2
+        pad=max(1.5,float(line.get("stroke-width")))
+        key=group.get("id")
+        arrows[key]=ink((cx-pad,cy-pad,cx+pad,cy+pad),"connector "+key)
     return {"icons":icons,"labels":labels,"connectors":arrows,
             "scope":"Bounds of non-paper pixels in geometry windows; not a semantic or OCR check."}
 

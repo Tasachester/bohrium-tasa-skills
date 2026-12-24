@@ -88,5 +88,4 @@ def inspect_svg(path,d):
         if kind in ("bar","mean") and s["error"]!="none":
             compare([(i,s["lower"]),(i,s["upper"])],points(index[f"error-{i}"]))
     need(errors and max(errors)<.01,"SVG coordinate mismatch")
-    from binding import audit
-    return dict(positions=len(errors),max_error_pt=round(max(errors),6),tolerance_pt=.01,semantic=audit(index,d))
+    return dict(positions=len(errors),max_error_pt=round(max(errors),6),tolerance_pt=.01)

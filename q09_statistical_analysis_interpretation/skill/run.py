@@ -101,6 +101,9 @@ def narrative(cfg,report):
             text.append(f"Other terms: {d['covariates']}, references {d['references']}. {d['covariance']} SE. R²={d['r2']:.6g}. Influence flags: {len(d['influence'])}.")
     for c,rec in zip(cfg.get("charts",[]),report["charts"]):
         text+=["",f"![{rec['name']}]({rec['name']}.png)",rec["caption"],c["rationale"],f"Mark sources: {rec['ledger']}."]
+    if report.get("check_failure"):
+        f=report["check_failure"]
+        text+=["",f"数据库镜像核对未完成：{f['file']} 在 {f['operation']} 阶段失败，原因为 {f['reason']}。主源已独立保留，未用镜像补造或替换观测；请修复数据库后重跑核对。"]
     text+=["","## Scope and source",cfg["basis"],
            "Only configured rules have been applied. Inspect changes.csv and quality.json before interpretation."]+["- "+x for x in report["limitations"]]
     return "\n".join(text)+"\n"
@@ -187,11 +190,16 @@ def main(cfg,root,out,resume_from=None):
         if q["unresolved"] or q["unresolved_keys"]:limits.append("Cleaning flags unresolved; do not use for inference")
         def optional(name,default):return read(out/name) if (out/name).exists() else default
         mirror=optional("reconcile.json",None)
+        check_failure=optional("check-failure.json",None)
         if mirror and not mirror["match"]:limits.append("Reported source mismatch: "+cfg["check"]["difference_reason"])
-        state="partial" if q["unresolved"] or q["unresolved_keys"] or any(d["ci"] is None for d in tests) else "computed_pending_case_review"
+        if check_failure:
+            limits.append(f"数据库镜像核对失败（{check_failure['file']}）：{check_failure['reason']}。主分析未使用该镜像，修复后应重跑核对。")
+        state="partial" if check_failure or q["unresolved"] or q["unresolved_keys"] or any(d["ci"] is None for d in tests) else "computed_pending_case_review"
         report=dict(case=case_summary,input=read(out/"source.json"),basis=cfg["basis"],quality=q,queries=optional("queries.json",[]),
                     summary=summary,tests=tests,charts=plots,limitations=limits,population=optional("population.json",None),
                     mirror=mirror,status=state,evidence=read(out/"references.json")["files"])
+        if check_failure:
+            report["check_failure"]=check_failure
         import q9A
         dump(out/"jackknife.json",q9A.run(cfg,out,report))
         import q9B

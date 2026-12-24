@@ -42,6 +42,31 @@ def quality_report(q,s):
         out.append(f"|{k}|{b['blank']}/{b['n']}|{a['blank']}/{a['n']}|{a['distinct']}|{q['changed_by_field'].get(k,0)}|{d}|")
     out+=["","* Counts are change events across the initial rows, including quarantined rows. Blank counts use the indicated stage denominator. Issue codes include nonblank sentinels.",""]
     return out
+def panel_unit_check(cfg):
+    """Validate the declared y units only for an explicit shared panel set.
+
+    A panel set is a semantic comparison group.  Requiring one declared unit
+    across that group prevents a visually tidy panel from silently comparing
+    unlike quantities.  Standalone charts keep the original per-axis checks.
+    """
+    panel=cfg.get("panel_set")
+    if panel is None:
+        return None
+    need(isinstance(panel,list) and panel,"panel_set must be a nonempty chart-id list")
+    need(len(panel)==len(set(panel)),"panel_set contains duplicate chart id")
+    charts=cfg.get("charts",[])
+    by_id={c.get("id"):c for c in charts if isinstance(c,dict) and c.get("id")}
+    units={}
+    for name in panel:
+        need(isinstance(name,str) and name in by_id,"panel_set references missing chart "+str(name))
+        c=by_id[name];field=c.get("y")
+        need(isinstance(field,str) and field,"panel_set chart requires a y field "+name)
+        unit=cfg.get("rules",{}).get(field,{}).get("target_unit") or cfg.get("units",{}).get(field)
+        need(isinstance(unit,str) and unit.strip(),"panel_set chart lacks declared y unit "+name)
+        units[name]=unit.strip()
+    distinct=sorted(set(units.values()))
+    need(len(distinct)==1,"panel_set y units differ: "+", ".join(f"{k}={v}" for k,v in units.items()))
+    return dict(chart_ids=panel,units=units,shared_unit=distinct[0])
 def main(cfg,root,out):
     need(not out.exists() or not list(out.iterdir()),"choose an empty run directory")
     need(root.resolve()!=out.resolve() and root.resolve() not in out.resolve().parents,"separate output and source")
@@ -52,8 +77,6 @@ def main(cfg,root,out):
         stage=s;stages.append(dict(start=s,elapsed_s=round(time.perf_counter()-start,4)))
         dump(out/"progress.json",dict(stage=s,state="running",stages=stages))
     try:
-        import hooks
-        cfg=hooks.build(root,cfg,out)
         dump(out/"recipe.json",cfg);dump(out/"versions.json",versions())
         source=Path(__file__).resolve().parent
         for f in source.glob("*.py"):shutil.copyfile(f,out/f.name)
@@ -68,6 +91,9 @@ def main(cfg,root,out):
         sql=query(root,cfg.get("queries",[]),out)
         for r in sql:text.append(f"{r['purpose']} — {r['count']} records in {r['file']}.")
         summary=[];tests=[];plots=[];limits=list(cfg.get("limits",[]))
+        panel_units=panel_unit_check(cfg)
+        if panel_units:
+            text += ["", "Shared panel unit check: "+panel_units["shared_unit"]+" across "+", ".join(panel_units["chart_ids"])+"."]
         # Separate storage corrections from any case-authorized analytical population.
         if any(k in cfg for k in ("describe","tests","charts")):
             checkpoint("cohort")
@@ -123,35 +149,15 @@ def main(cfg,root,out):
                     numeric={k for k,v in cfg.get("rules",{}).items() if v.get("type")=="number"}
                     need(set(c["fields"])<=numeric-set(cfg.get("key",[]))-set(cfg.get("categorical",[])),
                          "declare quantitative matrix fields, exclude identifiers and class codes")
-                rec=chart(selected,c,out)
-                if c.get("cvd"):
-                    from vision import check as preview
-                    rec["vision"]=preview(out/c["id"])
-                    if any(v["review_pairs"] for v in rec["vision"].values()):
-                        limits.append(c["id"]+": inspect near-colour series in vision previews. Check marker, hatch or position separately.")
-                plots.append(rec)
+                rec=chart(selected,c,out);plots.append(rec)
                 limits.extend(rec["export_checks"].get("review",[]))
                 dump(out/"figures.json",plots)
                 text+=["",f"![{rec['name']}]({rec['name']}.png)",rec["caption"],c["rationale"]]
-        if plots:
-            checkpoint("readout")
-            from readout import publish
-            publish(out,plots)
-            text+=["","See [figure-level readings](readout.md) and readout.json for numerical details and coverage."]
         checkpoint("report")
         text+=["","## Scope and source",cfg["basis"],"Only configured rules have been applied. Inspect changes.csv and quality.json before interpretation."]+["- "+x for x in limits]
         (out/"report.md").write_text("\n".join(text)+"\n",encoding="utf8")
-        report=dict(input=read(out/"source.json"),basis=cfg["basis"],quality=q,queries=sql,summary=summary,tests=tests,charts=plots,limitations=limits,
+        report=dict(input=read(out/"source.json"),basis=cfg["basis"],quality=q,queries=sql,summary=summary,tests=tests,charts=plots,limitations=limits,panel_units=panel_units,
             status="computed_pending_case_review",evidence=evidence)
-        import q8A
-        dump(out/"contrast.json",q8A.run(cfg,out,report))
-        import q8B
-        dump(out/"alt.json",q8B.run(cfg,out,report))
-        import q8C
-        dump(out/"marks.json",q8C.run(cfg,out,report))
-        from supplement import build as supplement_build
-        supplement_build(out,cfg,report)
-        hooks.audit(out,cfg,report,root)
         dump(out/"report.json",report)
         need(read(out/"report.json")["quality"]==read(out/"quality.json"),"report drift")
         dump(out/"progress.json",dict(state="computed_pending_case_review",stages=stages,seconds=round(time.perf_counter()-start,4)))

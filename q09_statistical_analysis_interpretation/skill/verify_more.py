@@ -4,6 +4,7 @@ import csv
 from decimal import Decimal, localcontext
 import math
 import statistics as st
+from pathlib import Path
 
 from handoff import inside, read, sha, need
 
@@ -111,7 +112,20 @@ def verify_run(p,raw,clean,r,root=None):
         loaded,trace=table(root,cfg["source"])
         need(loaded==raw and trace==r["input"],"source replay differs")
         if cfg.get("check"):
-            need(reconcile(root,cfg["check"],raw)==r["mirror"],"reconciliation replay differs")
+            if (p/"check-failure.json").is_file():
+                from records import DatabaseReadError
+                failure=read(p/"check-failure.json")
+                need(r.get("check_failure")==failure and r.get("mirror") is None,"database failure report drift")
+                try:
+                    reconcile(root,cfg["check"],raw)
+                except DatabaseReadError as exc:
+                    need(dict(status="unavailable",file=exc.file,
+                              format=cfg["check"].get("format",Path(exc.file).suffix.lower()[1:]),
+                              operation=exc.operation,reason=exc.reason)==failure,
+                         "database failure reason changed on replay")
+                else:need(False,"database failure was not reproducible")
+            else:
+                need(reconcile(root,cfg["check"],raw)==r["mirror"],"reconciliation replay differs")
     from records import clean as apply_rules
     rebuilt,excluded,journal,counts=apply_rules(raw,cfg)
     import json

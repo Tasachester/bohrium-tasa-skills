@@ -4,6 +4,14 @@ from pathlib import Path
 from decimal import Decimal as D
 from handoff import sha,read,inside,need,dbopen,schema,qi,pointer,dump
 decimal.getcontext().prec=60
+class DatabaseReadError(RuntimeError):
+    """A declared SQLite mirror could not be read at the source boundary."""
+    def __init__(self,file,operation,reason):
+        self.file=file
+        self.operation=operation
+        self.reason=str(reason)
+        super().__init__(f"database {operation} failed for {file}: {self.reason}")
+
 def string(x):
     if x is None:return ""
     if isinstance(x,bytes):raise ValueError("binary field: specify projection")
@@ -91,7 +99,13 @@ def save(path,rows,cols=None):
 def decimal(x):
     v=D(str(x));need(v.is_finite(),"not finite");return v
 def reconcile(root,opt,rows):
-    b,t=table(root,opt)
+    kind=opt.get("format",Path(opt["file"]).suffix.lower()[1:])
+    try:
+        b,t=table(root,opt)
+    except (sqlite3.Error,OSError,ValueError) as exc:
+        if kind in ("db","sqlite","sqlite3"):
+            raise DatabaseReadError(opt["file"],"reconcile",exc) from exc
+        raise
     fields=opt["compare"]
     need(isinstance(fields,list) and fields and len(set(fields))==len(fields)
          and set(fields)<=set(b[0])&set(rows[0]) and "_row" not in fields,"declare distinct common columns")
@@ -263,8 +277,15 @@ def clean(rows,cfg):
 def prepare(cfg,root,out):
     rows,trace=table(root,cfg["source"]);dump(out/"source.json",trace);save(out/"snapshot.csv",rows)
     if cfg.get("check"):
-        extra=reconcile(root,cfg["check"],rows);dump(out/"reconcile.json",extra)
-        need(extra["match"] or (cfg["check"].get("differences_allowed") is True and cfg["check"].get("difference_reason","").strip()),"table mismatch: inspect reconcile.json")
+        try:
+            extra=reconcile(root,cfg["check"],rows);dump(out/"reconcile.json",extra)
+            need(extra["match"] or (cfg["check"].get("differences_allowed") is True and cfg["check"].get("difference_reason","").strip()),"table mismatch: inspect reconcile.json")
+        except DatabaseReadError as exc:
+            # The source rows remain auditable. Continue only for the declared
+            # mirror check, and make the unavailable cross-check explicit.
+            dump(out/"check-failure.json",dict(status="unavailable",file=exc.file,
+                 format=cfg["check"].get("format",Path(exc.file).suffix.lower()[1:]),
+                 operation=exc.operation,reason=exc.reason))
     cleaned,excluded,changes,counts=clean(rows,cfg)
     save(out/"clean.csv",cleaned,list(rows[0]));save(out/"excluded.csv",excluded,list(rows[0]))
     save(out/"changes.csv",changes,["row","field","reason","before","after","action"])

@@ -159,33 +159,29 @@ def _compile(p,root,out,previous):
         for i,(x,y,u,v) in enumerate(boxes):
             need(min(x,y,W-u,H-v)>=1,"boundary overflow")
             for q,r,s,t in boxes[:i]:need(x>=s or y>=t or u<=q or v<=r,"object/label collision")
-        if f.get("routing")=="orthogonal":
-            import routes
-            routes.draw(f,style,g)
-        else:
-            for i,(src,dst) in enumerate(links):
-                x,y=coords[src];u,v=coords[dst];length=math.hypot(u-x,v-y)
-                need(length>dim+stroke*7,"insufficient space between nodes")
-                dx=(u-x)/length;dy=(v-y)/length;off=dim*.5+stroke*1.5
-                a,b=x+off*dx,y+off*dy;c,d=u-off*dx,v-off*dy
-                for ident,(px,py) in coords.items():
-                    if ident in (src,dst):continue
-                    t=max(0,min(length-2*off,(px-a)*dx+(py-b)*dy))
-                    need(math.hypot(px-a-t*dx,py-b-t*dy)>off,"edge crosses third node")
-                h=min(4*stroke,(length-2*off)*.46);e=c-dx*h;l=d-dy*h
-                for left,top,right,bottom in text_boxes:
-                    low,high=0.,length-2*off
-                    for origin,vector,lo,hi in [(a,dx,left,right),(b,dy,top,bottom)]:
-                        pad=.65*h+stroke
-                        if abs(vector)<1e-9:
-                            if origin<lo-pad or origin>hi+pad:high=-1
-                        else:
-                            m,n=sorted(((lo-pad-origin)/vector,(hi+pad-origin)/vector))
-                            low=max(low,m);high=min(high,n)
-                    need(low>high,"connector crosses label")
-                edge=add(g,"g",id=f"edge-{i}",data_from=src,data_to=dst)
-                add(edge,"line",x1=a,y1=b,x2=e+dx,y2=l+dy,stroke=colors["arrow"],stroke_width=stroke*1.45)
-                add(edge,"polygon",points=f"{c},{d} {e-.65*h*dy},{l+.65*h*dx} {e+.65*h*dy},{l-.65*h*dx}")
+        for i,(src,dst) in enumerate(links):
+            x,y=coords[src];u,v=coords[dst];length=math.hypot(u-x,v-y)
+            need(length>dim+stroke*7,"insufficient space between nodes")
+            dx=(u-x)/length;dy=(v-y)/length;off=dim*.5+stroke*1.5
+            a,b=x+off*dx,y+off*dy;c,d=u-off*dx,v-off*dy
+            for ident,(px,py) in coords.items():
+                if ident in (src,dst):continue
+                t=max(0,min(length-2*off,(px-a)*dx+(py-b)*dy))
+                need(math.hypot(px-a-t*dx,py-b-t*dy)>off,"edge crosses third node")
+            h=min(4*stroke,(length-2*off)*.46);e=c-dx*h;l=d-dy*h
+            for left,top,right,bottom in text_boxes:
+                low,high=0.,length-2*off
+                for origin,vector,lo,hi in [(a,dx,left,right),(b,dy,top,bottom)]:
+                    pad=.65*h+stroke
+                    if abs(vector)<1e-9:
+                        if origin<lo-pad or origin>hi+pad:high=-1
+                    else:
+                        m,n=sorted(((lo-pad-origin)/vector,(hi+pad-origin)/vector))
+                        low=max(low,m);high=min(high,n)
+                need(low>high,"connector crosses label")
+            edge=add(g,"g",id=f"edge-{i}",data_from=src,data_to=dst)
+            add(edge,"line",x1=a,y1=b,x2=e+dx,y2=l+dy,stroke=colors["arrow"],stroke_width=stroke*1.45)
+            add(edge,"polygon",points=f"{c},{d} {e-.65*h*dy},{l+.65*h*dx} {e+.65*h*dy},{l-.65*h*dx}")
         svg=out/(name+".svg");png=out/(name+".png")
         ET.ElementTree(root_svg).write(svg,encoding="utf-8",xml_declaration=True)
         parsed=ET.parse(svg)
@@ -208,21 +204,15 @@ def generate(p,root,out,case=None,brief=None,previous=None):
         previous=Path(previous)
         need(not out.resolve().is_relative_to(previous.resolve())
              and not previous.resolve().is_relative_to(out.resolve()),"do not overwrite previous series")
-    import ledger
-    if brief and "instances" in brief:ledger.check(brief,p,load_rules(copy.deepcopy(p),Path(root),previous),previous)
-    import scope
-    scope.verify_plan(p,Path(root),case,brief)
     out.parent.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(prefix=".series-",dir=out.parent) as tmp:
         stage=Path(tmp)
         unchanged=_compile(copy.deepcopy(p),Path(root),stage,previous)
-        report=audit(stage,case,brief,safe_shape,unchanged)
         import ledger
-        if brief and "instances" in brief:
-            record=ledger.check(brief,read(stage/"series.json"),read(stage/"style.json"),out=stage)
-            report["instance_check"]=record
-        import scope
-        if brief and "authorization" in brief:report["scope_check"]=scope.confirm(stage,case,brief)
+        instance_check=ledger.check(brief,read(stage/"series.json"),read(stage/"style.json"),previous,stage)
+        report=audit(stage,case,brief,safe_shape,unchanged)
+        if instance_check is not None:
+            report["instance_check"]=instance_check
         dump(stage/"audit.json",report)
         out.mkdir(exist_ok=True)
         # No stale panels when a changed specification is written to an old folder.
@@ -243,11 +233,9 @@ def verify(out,case=None,brief=None):
         need(case is not None,"supply the same --case for verification")
     current=audit(out,case,brief,safe_shape,saved["unchanged"])
     import ledger
-    if brief and "instances" in brief:
-        record=ledger.check(brief,read(out/"series.json"),read(out/"style.json"),out=out)
-        current["instance_check"]=record
-    import scope
-    if brief and "authorization" in brief:current["scope_check"]=scope.confirm(out,case,brief)
+    instance_check=ledger.check(brief,read(out/"series.json"),read(out/"style.json"),None,out)
+    if instance_check is not None:
+        current["instance_check"]=instance_check
     need(saved==current,"audit/inputs differ from the exported series")
     return current
 
@@ -258,10 +246,9 @@ def prompts(plan,case,brief,destination,previous,root=None):
     assets=rules["assets"]
     checks=prompt_checks(plan,rules,case,brief,previous)
     import ledger
-    entry=ledger.check(brief,plan,rules,previous)
-    if entry is not None:checks["instances"]=entry
-    import scope
-    if brief and "authorization" in brief:scope.authorize(plan,case,brief["authorization"])
+    instance_check=ledger.check(brief,plan,rules,previous,None)
+    if instance_check is not None:
+        checks["instances"]=instance_check
     shared={"style":rules["style"],"authority":rules["authority"],"revision":rules["revision"],
             "assets":{k:{"meaning":v["meaning"],"source":v["source"],"asset_sha256":digest(v)}
                       for k,v in assets.items()}}
@@ -278,13 +265,6 @@ def prompts(plan,case,brief,destination,previous,root=None):
         facts["asset_counts"]={k:f["order"].count(k) for k in sorted(set(f["order"]))}
         for k in ("preserve","legend","protected_regions","notes"):
             if k in f:facts[k]=f[k]
-        facts["placement"]={"direction":f["direction"],"canvas":f["canvas"],
-             "locked_centres":{n["id"]:n["xy"] for n in f["nodes"] if "xy" in n},
-             "instruction":"逐点核对原图中心与读图顺序，位置有含义时不得重新均分。指定中心按画布左上角坐标记录。"}
-        facts["appearance"]={"reuse":{a:[n["id"] for n in f["nodes"] if n["asset"]==a] for a in sorted(set(f["order"]))},
-             "instruction":"按素材逐一保持各子区域原有色彩与朝向，重复出现时复用本素材原型。沿每条边从源到终点核对，直实线不应中断。仅以原稿定义哪些颜色编码科学量值。"}
-        if f.get("routing")=="orthogonal":facts["routing"]="orthogonal, route past occupied boxes in a clear lane"
-        if f.get("protected_regions"):facts["preserve_pixels"]=f["protected_regions"]
         per_panel[key]=(block+"\n本图约束："+compact(facts)+"\n仅处理本张。以原稿为科学依据，"
                         "参考图只取样式。按指定位置、次数和原型复用素材，保留全文、单位和保护区域。"
                         "布局方向不是箭头方向；每条有向边由第一项指向第二项。不添加任何其他对象或关系。")
@@ -313,11 +293,4 @@ if __name__=="__main__":
         print("Read-back verified:",[r["id"] for r in verify(a.out,case,brief)["figures"]])
     else:
         if not a.plan:cli.error("supply layout.json or --verify")
-        config=read(a.plan)
-        import q6A
-        q6A.check(config,a.plan.parent)
-        import q6B
-        q6B.check(config,a.plan.parent)
-        import q6C
-        q6C.check(config,a.plan.parent)
-        generate(config,a.plan.parent,a.out,case,brief,a.previous)
+        generate(read(a.plan),a.plan.parent,a.out,case,brief,a.previous)

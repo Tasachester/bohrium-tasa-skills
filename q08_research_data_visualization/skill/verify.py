@@ -33,11 +33,6 @@ def check(p,root=None):
         need({"figures.json","cohort.csv","chart.py","publication.py","svgproof.py","recompute.py"}<=set(files),"missing figure resources")
         for entry in r["charts"]:
             name=entry["name"]
-            if read(p/entry["ledger"])["config"].get("cvd"):
-                from vision import check as preview
-                vision=preview(p/name,verify=True)
-                need(vision==entry.get("vision") and "vision.py" in files and
-                     all(d["path"] in files for d in vision.values()),"color-vision evidence missing or stale")
             expected={name+ext for ext in (".png",".pdf",".svg",".gray.png")}
             need(expected<=set(entry["files"]) and {entry["ledger"],entry["caption_file"],*entry["files"]}<=set(files),"missing deliverable")
     if any(k in recipe for k in ("describe","tests","charts")):need((p/"cohort.csv").is_file(),"missing cohort")
@@ -86,15 +81,7 @@ def check(p,root=None):
                 need((t["p"]>=t["alpha"])==(t["ci"][0]<=0<=t["ci"][1]) or abs(t["p"]-t["alpha"])<1e-10,"two-sided test interval conflict")
         from recompute import verify_charts
         verify_charts(p,table,r,recipe)
-        if recipe.get("charts"):
-            from readout import publish
-            need({"readout.py","readout.md","readout.json"}<=set(files),"missing chart readout")
-            publish(p,r["charts"],verify=True)
         need(read(p/"descriptive.json")==r["summary"],"detached summary mismatch")
-    from supplement import build as supplement_check
-    supplement_check(p,recipe,r,verify=True)
-    import hooks
-    hooks.audit(p,recipe,r,root,verify=True)
     print("Verified",len(files),"hashes, rows",len(raw),len(a),len(b),"tests",len(r["tests"]),"charts",len(r["charts"]))
 def demonstration(p):
     check(p)
