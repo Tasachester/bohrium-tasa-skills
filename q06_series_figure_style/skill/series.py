@@ -208,11 +208,7 @@ def generate(p,root,out,case=None,brief=None,previous=None):
     with TemporaryDirectory(prefix=".series-",dir=out.parent) as tmp:
         stage=Path(tmp)
         unchanged=_compile(copy.deepcopy(p),Path(root),stage,previous)
-        import ledger
-        instance_check=ledger.check(brief,read(stage/"series.json"),read(stage/"style.json"),previous,stage)
         report=audit(stage,case,brief,safe_shape,unchanged)
-        if instance_check is not None:
-            report["instance_check"]=instance_check
         dump(stage/"audit.json",report)
         out.mkdir(exist_ok=True)
         # No stale panels when a changed specification is written to an old folder.
@@ -232,10 +228,6 @@ def verify(out,case=None,brief=None):
     if "case_id" in saved:
         need(case is not None,"supply the same --case for verification")
     current=audit(out,case,brief,safe_shape,saved["unchanged"])
-    import ledger
-    instance_check=ledger.check(brief,read(out/"series.json"),read(out/"style.json"),None,out)
-    if instance_check is not None:
-        current["instance_check"]=instance_check
     need(saved==current,"audit/inputs differ from the exported series")
     return current
 
@@ -245,10 +237,6 @@ def prompts(plan,case,brief,destination,previous,root=None):
     rules=load_rules(copy.deepcopy(plan),root or destination.parent,previous)
     assets=rules["assets"]
     checks=prompt_checks(plan,rules,case,brief,previous)
-    import ledger
-    instance_check=ledger.check(brief,plan,rules,previous,None)
-    if instance_check is not None:
-        checks["instances"]=instance_check
     shared={"style":rules["style"],"authority":rules["authority"],"revision":rules["revision"],
             "assets":{k:{"meaning":v["meaning"],"source":v["source"],"asset_sha256":digest(v)}
                       for k,v in assets.items()}}

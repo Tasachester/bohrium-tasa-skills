@@ -61,10 +61,13 @@ def canon(s):
 def compact(s):
     return re.sub(r"[\W_]+","",canon(s)).casefold()
 
+def _ungroup_numbers(s):
+    return re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", s)
+
 def binding(lines,b,side):
     """Compare exact named quantities, including sign and unit. Refuse ambiguous contexts."""
     key=b["key"] if side=="slide" else b.get("source_key",b["key"])
-    value=b["value"]
+    value=_ungroup_numbers(b["value"])
     if not key.strip() or not value.strip() or not re.search(r"\d",value):return False
     prefix=r"(?<![A-Za-z0-9_])" if key[0].isascii() and key[0].isalnum() else ""
     sep=r"\s*(?:[:=,]|was\b|is\b|为)?\s*"
@@ -73,7 +76,7 @@ def binding(lines,b,side):
             r"(?![\dA-Za-zµ%]|\.\d|\s*(?:[/·⋅×^∕⁄]|per\b|[-+]\d))")
     hit=False
     for line in lines:
-        text=canon(line)
+        text=_ungroup_numbers(canon(line))
         for m in re.finditer(label,text):
             rest=text[m.end():]
             if re.match(number,rest):hit=True

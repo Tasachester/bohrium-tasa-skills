@@ -14,12 +14,13 @@ ATOM = (r'(?:°[CF]|%|[µkcmn]?m|ft|ms|[µn]?s|[kµmn]?g|[kMG]?Hz|[kM]?Pa|[µm]?
         r'mV|V|kW|W|[µm]?mol|[CK]|毫米|厘米|毫秒|千克|公斤|克|米|秒)')
 POWER = r'(?:\^?[+\-]?[123](?!\d))?'
 UNIT = ATOM + POWER + r'(?:\s*(?:[/·⋅]|per\b)\s*' + ATOM + POWER + r')*'
-MEASURE = re.compile(r'(?<![\d.])(?P<value>[+\-±]?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)\s*'
+NUMBER = r'[+\-±]?(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d+)?(?:[eE][+\-]?\d+)?'
+MEASURE = re.compile(r'(?<![\d.])(?P<value>' + NUMBER + r')\s*'
                      r'(?P<unit>' + UNIT + r')(?![A-Za-zµ])')
 
 
 def quantities(text):
-    return Counter((m['value'], re.sub(r'\s+', '', m['unit']))
+    return Counter((m['value'].replace(',', ''), re.sub(r'\s+', '', m['unit']))
                    for m in MEASURE.finditer(canon(text)))
 
 
@@ -83,7 +84,7 @@ def named_pairs(lines):
         for m in MEASURE.finditer(text):
             head=re.split(r"[.!?。；;，,\n]",text[:m.start()])[-1].strip()
             if head.endswith((':','=')) and 1<=len(head[:-1].strip())<=50:
-                yield head[:-1].strip().casefold(),m['value'],re.sub(r'\s+','',m['unit'])
+                yield head[:-1].strip().casefold(),m['value'].replace(',', ''),re.sub(r'\s+','',m['unit'])
 
 
 def check_owners(row,sources,issues,warnings,edits=None):

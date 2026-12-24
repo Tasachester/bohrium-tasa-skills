@@ -1,9 +1,8 @@
-# 来源记录
+# Release baseline and validated local enhancement
 
-- 题目：Q9 统计分析与结果解读
-- 候选标签：R8 merged
-- 本地源包：09-statistical-analysis-interpretation\candidates\experiments\r8\build\merged\skill.zip
-- SHA-256：AC2E4C1032BBD70B9CBB42721E28EC6C0542B30435B230709023A161572FC723
-- 整理时间：2026-12-23
-- 状态：本地整理完成；未执行 GitHub push；未执行 Bohrium 正式提交
-- 说明：R8 merged 组合候选；保留敏感性和设计审计模块。
+- Formal baseline: attempt #179255
+- Baseline archive SHA-256: 1B0570F3BF0FDDB7AEED0B1383D3E9F4FCC7C376666D8DC59828BBA74A08BD0C
+- Skill payload: outputs/ files excluding generated GITHUB_URL.txt, logs, traces, and runtime bundle
+- Local enhancement: database-audit, candidate SHA-256 d8f4cea6023d87f3f553bec666e28c36bd99791b1cfac773ad9e0469b0dd2375
+- Regression: 17/17 frozen cases; valid SQLite 18/18 outputs byte-identical; corrupt SQLite becomes structured partial; local proxy 20/21 to 21/21
+- Platform score: no new official score; candidate retained only as a local, non-degrading enhancement

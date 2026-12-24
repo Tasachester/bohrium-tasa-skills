@@ -173,7 +173,15 @@ def _quote_start(block, literal):
 
 
 def _numbers(text):
-    return set(re.findall(r'[−+-]?\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?%?', text))
+    values = re.findall(r'[−+-]?\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?%?', text)
+    grouped = re.compile(r'[−+-]?(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?$')
+    result = set()
+    for value in values:
+        percent = value.endswith('%')
+        token = value[:-1] if percent else value
+        if grouped.fullmatch(token): token = token.replace(',', '')
+        result.add(token + ('%' if percent else ''))
+    return result
 
 
 def audit(plan, root, work):

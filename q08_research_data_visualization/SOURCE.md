@@ -1,9 +1,7 @@
-# 来源记录
+# Release baseline and validated local enhancement
 
-- 题目：Q8 科研数据可视化
-- 候选标签：R7 M
-- 本地源包：08-research-data-visualization\candidates\experiments\r7\delivery\packages\M.zip
-- SHA-256：F1F7ECC23F0EFDD22F71A477D393E2F36ADD7C84B352E878C5816C5325110850
-- 整理时间：2026-12-23
-- 状态：本地整理完成；未执行 GitHub push；未执行 Bohrium 正式提交
-- 说明：R7 M 交付候选；本地验证包，未做新的 Bohrium 正式提交。
+- Formal baseline: attempt #164267
+- Baseline package SHA-256: 0BE4CDD14117C209BB18B9E2501E905B0150EF000E9ABB0824AEC665DD3AD1BF
+- Local enhancement: unit-logic-v1, candidate SHA-256 b1451acbd31f8b0f58fa619d9cc4c48bf311a448cfbd5a0108d729ae58ee9eea
+- Regression: 45/45 case statuses identical; 27/27 normal outputs byte-identical; mixed-unit panel rejected; package replay passes
+- Platform score: no new official score; candidate retained only as a local, non-degrading enhancement

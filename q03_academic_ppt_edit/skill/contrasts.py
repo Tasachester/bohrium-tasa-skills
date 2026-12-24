@@ -37,7 +37,7 @@ def inventory(row,refs):
                 if not key or key.startswith(('table ','figure ','fig. ')):continue
                 unit=re.sub(r'\s','',m['unit'])
                 if not valid(unit):continue
-                facts[unit][key].setdefault(Decimal(m['value']),[]).append(ref)
+                facts[unit][key].setdefault(Decimal(m['value'].replace(',', '')),[]).append(ref)
     for key,value,u,j in source_rows(row,refs):
         facts[u][key].setdefault(value,[]).append(j)
     return facts

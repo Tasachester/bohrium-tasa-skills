@@ -11,6 +11,15 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 
+# Accept only conventional comma grouping; decimal commas and malformed groups remain invalid.
+_GROUPED_DECIMAL = re.compile(r"[+-]?(?:(?:(?:[0-9]{1,3}(?:,[0-9]{3})+)|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_PLAIN_DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+def _decimal_token(text):
+    token = str(text).strip().replace("−", "-")
+    return token.replace(",", "") if _GROUPED_DECIMAL.fullmatch(token) else token
+
+
 def _targets(plan):
     for page, row in enumerate(plan.get("slides", []), 1):
         figures = ([row["figure"]] if row.get("figure") else []) + row.get("extra_figures", [])
@@ -46,8 +55,8 @@ def _names(values, what):
 
 def _number(text, loc):
     # Do not strip unit suffixes, multiply percentages, impute, or silently round.
-    token = text.strip().replace("−", "-")
-    _check(re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", token),
+    token = _decimal_token(text)
+    _check(_PLAIN_DECIMAL.fullmatch(token),
            f"{loc} expected a finite decimal, got {text!r}")
     v = float(token)
     _check(math.isfinite(v) and Decimal(str(v)) == Decimal(token) == Decimal(format(v, ".16g")),
@@ -267,7 +276,7 @@ def _compare(link, layer, col, row, actual, numeric=False):
     match = value == expected and not numeric and not number
     if numeric and number and value is not None:
         try:
-            match = Decimal(value) == Decimal(expected.strip().replace("−", "-"))
+            match = Decimal(value) == Decimal(_decimal_token(expected))
         except InvalidOperation:
             match = False
     if not match:
