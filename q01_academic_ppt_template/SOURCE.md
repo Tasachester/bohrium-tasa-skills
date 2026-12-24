@@ -1,9 +1,11 @@
 # 来源记录
 
 - 题目：Q1 学术 PPT 模板与格式适配
-- 候选标签：Round20 V1192
-- 本地源包：01-academic-ppt-template\candidates\experiments\round20\V1192\candidate-skill.zip
-- SHA-256：E7BBAE8608FDCF27DE5FAAC743C9B900A74B5CEC46E960153F6F25E097E318D7
-- 整理时间：2026-12-23
-- 状态：本地整理完成；未执行 GitHub push；未执行 Bohrium 正式提交
-- 说明：最新本地候选；来自 V1192，未做新的 Bohrium 正式提交。
+- 发布版本：官方最高正式基线 #160328
+- Skill 归档：`rollback/submitted-160328.zip`
+- 归档 SHA-256：`f3c12d7d57db5a5fee627b2005897166a62142757d39912681b12b6144698e29`
+- 归档内容：9 个 UTF-8 文本文件，均位于 `skill/`
+- 发布范围：只包含 Skill、运行说明、来源记录和公开链接文件
+- 排除内容：凭据、API Key、会话日志、论文原件、私有数据、正式测试输入、预制测试答案和二进制运行产物
+
+`skill/` 中的 9 个源文件按相对路径和 SHA-256 与冻结归档逐一核对。目录外的说明文件属于公开发布元数据，不改变 Skill 源文件。
