@@ -39,6 +39,16 @@ python -B "$S/deck.py" build
 
 修改计划后用 --out /app/work/rev2 等新目录重建，确认更好后仅把选中版本完整交付到 /app/output，清除自己产生的过期预览，别混入旧版。失败时区分材料缺失、事实不确定、执行失败，记录受影响页和补救办法。有其他真实 Office 导出件时用 check 复核。禁止用自绘 PDF 或空文件替代真实导出。
 
-## 4　完成交付
+## 4　交付前只读门禁
+
+在交付前运行以下只读检查。它不会修改 PPTX 或 result.json，只会写一份 review-gate.json，供你修复后重新生成。
+
+```sh
+python -B "$S/review_gate.py" --out /app/output --work /app/work --json
+```
+
+`status=blocked` 时先处理 blockers，再在全新的输出目录重建。至少核对 result.json 的 case_id、status、uncertainty、deck、preview、sources，PPTX 是否可编辑且页数与 structure.json 一致，每页是否有可见文字和讲稿，PDF 与 PNG 是否真实存在。门禁发现绝对本地路径、缺页、缺讲稿、缺导出件或不完整合同字段时，不要把稿件标为完成。`needs_review` 可以保留，但要把未人工核验的项目写进 uncertainty 和逐页复核记录。
+
+## 5　完成交付
 
 写逐页复核记录，说明每页实际观察到的偏差、修正、残余风险、证据与适用限制。按题意保留版本、字体、模板、日志、源文件定位、复跑方法和讲稿。逐项检查 /app/output/result.json 与原始合约的字段、类型、枚举、嵌套、文件路径和原 case_id。脚本的 needs_review 只是待复核标记。人工核对后按真实完成程度填写合约允许的最终状态和不确定性，严格合约下将扩展审计字段放在旁文件。重新打开最终 PPTX，检查可编辑性、备注、顺序、隐藏页和导出页数。技术通过不代表科学正确，不能推测官方增益或得分。

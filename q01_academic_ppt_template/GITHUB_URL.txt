@@ -1,2 +1,2 @@
-https://github.com/Tasachester/bohrium-tasa-skills/tree/q01-champion-20261225/q01_academic_ppt_template
+https://github.com/Tasachester/bohrium-tasa-skills/tree/q01-gate-20261225/q01_academic_ppt_template
 skill/SKILL.md
